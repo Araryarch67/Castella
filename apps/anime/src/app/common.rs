@@ -26,18 +26,14 @@ pub(crate) fn padded<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) 
 pub(crate) fn carousel(ui: &mut Ui, id: &str, side: f32, add: impl FnOnce(&mut Ui)) {
     // Line the first card up with the centred column on wide windows.
     let side = layout::inset(ui.available_width(), side);
-    egui::ScrollArea::horizontal()
-        .id_salt(id)
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .scroll_source(egui::scroll_area::ScrollSource::ALL)
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                ui.add_space(side - 16.0);
-                add(ui);
-                ui.add_space(side - 16.0);
-            });
+    layout::swipe_row(ui, id, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.add_space(side - 16.0);
+            add(ui);
+            ui.add_space(side - 16.0);
         });
+    });
 }
 
 /// Back button floating over the top-left of the page, for the phone layout (no title bar).

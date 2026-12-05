@@ -56,3 +56,44 @@ pub fn two_columns<S>(ui: &mut Ui, left_share: f32, gap: f32, state: &mut S, lef
         });
     });
 }
+
+/// Horizontal strip inside a vertical page. The page keeps the drag; a gesture that starts here
+/// and moves mostly sideways is locked to the strip instead, so neither steals the other's axis.
+pub fn swipe_row<R>(ui: &mut Ui, id: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui) -> R) -> R {
+    use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
+    egui::ScrollArea::horizontal()
+        .id_salt(id)
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
+        .show(ui, |ui| {
+            let lock_id = ui.scope_id().with("swipe-lock");
+            let view = ui.clip_rect();
+            let (origin, pos, delta, down, vel) =
+                ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos(), i.pointer.delta(), i.pointer.primary_down(), i.pointer.velocity()));
+            // Some(true): sideways swipe owned by this strip; Some(false): vertical, left to the page.
+            let mut lock: Option<bool> = ui.data(|d| d.get_temp(lock_id)).flatten();
+            match (origin, pos) {
+                (Some(o), Some(p)) if down && view.contains(o) => {
+                    let moved = p - o;
+                    if lock.is_none() && moved.length() > 8.0 {
+                        lock = Some(moved.x.abs() > moved.y.abs());
+                    }
+                    if lock == Some(true) {
+                        // x scrolls this strip; on touch the page is dragging too, so cancel its y.
+                        let dy = if DragScroll::OnTouch.enabled(ui.ctx()) { -delta.y } else { 0.0 };
+                        ui.scroll_with_delta_animation(vec2(delta.x, dy), egui::style::ScrollAnimation::none());
+                    }
+                }
+                _ => {
+                    if lock == Some(true) {
+                        // Release: a short fling in the swipe direction.
+                        ui.scroll_with_delta_animation(vec2(vel.x * 0.3, 0.0), egui::style::ScrollAnimation::duration(0.4));
+                    }
+                    lock = None;
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(lock_id, lock));
+            add(ui)
+        })
+        .inner
+}

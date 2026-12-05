@@ -388,7 +388,9 @@ impl Player {
             egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: 0, bottom: 12 }).show(ui, |ui| {
                 ui.label(RichText::new("Kualitas video").text_style(type_style("titleLarge")));
                 let line = match &using {
-                    Some(u) => format!("Sedang dipakai: {u}. Video dilanjutkan dari posisi yang sama."),
+                    Some(u) => {
+                        format!("Sedang dipakai: {u}. Video dilanjutkan dari posisi yang sama.")
+                    }
                     None => "Video dilanjutkan dari posisi yang sama.".to_owned(),
                 };
                 ui.label(RichText::new(line).text_style(type_style("bodyMedium")).color(ui.visuals().weak_text_color()));
@@ -470,11 +472,7 @@ impl Player {
         if wrap {
             ui.horizontal_wrapped(tiles);
         } else {
-            egui::ScrollArea::horizontal()
-                .id_salt("episode-strip")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .scroll_source(egui::scroll_area::ScrollSource::ALL)
-                .show(ui, |ui| ui.horizontal(tiles));
+            crate::layout::swipe_row(ui, "episode-strip", |ui| ui.horizontal(tiles));
         }
         if let Some(id) = pick {
             let ctx = ui.ctx().clone();
