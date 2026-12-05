@@ -1,0 +1,31 @@
+meta {
+  name: Komik Terbaru
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/comic/terbaru?page=1&limit=20
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+  limit: 20
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik terbaru. limit max 50. Cache 3 menit.
+
+  `GET /comic/terbaru`
+
+  ```
+  comics[]: title, link, image, chapter, time_ago
+  pagination: { current_page, per_page, total_on_page, has_more }
+  ```
+}

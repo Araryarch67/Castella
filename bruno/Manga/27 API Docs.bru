@@ -1,0 +1,27 @@
+meta {
+  name: API Docs
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{baseUrl}}/comic/docs
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Dokumentasi bawaan API: parameter tiap endpoint, rate limit, cache.
+
+  `GET /comic/docs`
+
+  ```
+  title, version, description, base_url,
+  endpoints { basic_endpoints[], advanced_endpoints[], utility_endpoints[] },
+  rate_limiting { enabled, max_requests, window }, caching { ... }
+  ```
+}

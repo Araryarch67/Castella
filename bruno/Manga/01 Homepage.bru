@@ -1,0 +1,26 @@
+meta {
+  name: Homepage
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/comic/homepage
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Data homepage: popular, latest, ranking.
+
+  `GET /comic/homepage`
+
+  ```
+  popular[], latest[], ranking[]
+  Catatan: semua list kosong saat dicek; pakai terbaru/populer/trending.
+  ```
+}

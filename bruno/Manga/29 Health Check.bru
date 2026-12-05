@@ -1,0 +1,25 @@
+meta {
+  name: Health Check
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{baseUrl}}/comic/health
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Health check dan status server.
+
+  `GET /comic/health`
+
+  ```
+  server, timestamp, uptime, memory { used, total }, endpoints_status { basic, cache, rate_limit }
+  ```
+}

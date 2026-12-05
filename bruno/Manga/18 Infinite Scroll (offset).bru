@@ -1,0 +1,31 @@
+meta {
+  name: Infinite Scroll (offset)
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/comic/scroll?offset=0&batch_size=20
+  body: none
+  auth: none
+}
+
+params:query {
+  offset: 0
+  batch_size: 20
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Infinite scroll dengan offset. batch_size max 50. Opsional: seed, type (default mixed).
+
+  `GET /comic/scroll`
+
+  ```
+  comics[]: title, link, image, chapter, scroll_position, batch_id, source_page
+  scroll_info { current_offset, batch_size, returned_count, next_offset, has_more, batch_id, seed }
+  ```
+}

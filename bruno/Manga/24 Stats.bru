@@ -1,0 +1,25 @@
+meta {
+  name: Stats
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{baseUrl}}/comic/stats
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Statistik umum API.
+
+  `GET /comic/stats`
+
+  ```
+  totalComics, totalChapters, lastUpdated, availableEndpoints[], currentlyDisplayed
+  ```
+}

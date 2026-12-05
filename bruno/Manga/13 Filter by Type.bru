@@ -1,0 +1,30 @@
+meta {
+  name: Filter by Type
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/comic/type/:type
+  body: none
+  auth: none
+}
+
+params:path {
+  type: manhwa
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Filter tipe: manga, manhwa, manhua.
+
+  `GET /comic/type/:type`
+
+  ```
+  status, message
+  data[]: title, link, image, chapter, type
+  ```
+}

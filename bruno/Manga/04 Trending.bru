@@ -1,0 +1,30 @@
+meta {
+  name: Trending
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/comic/trending?timeframe=today
+  body: none
+  auth: none
+}
+
+params:query {
+  timeframe: today
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik trending. timeframe: today (default), weekly, dst.
+
+  `GET /comic/trending`
+
+  ```
+  trending[]: title, link, image, chapter, views, trending_score, timeframe
+  timeframe, count, last_updated
+  ```
+}

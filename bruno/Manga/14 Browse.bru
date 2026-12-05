@@ -1,0 +1,33 @@
+meta {
+  name: Browse
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/comic/browse?type=all&order=latest
+  body: none
+  auth: none
+}
+
+params:query {
+  type: all
+  order: latest
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Browse dengan filter type, order, genre.
+
+  `GET /comic/browse`
+
+  ```
+  filters { type, order, genre }
+  comics[]
+  pagination: { current_page, per_page, total, has_more }
+  Catatan: comics kosong saat dicek.
+  ```
+}

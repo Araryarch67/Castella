@@ -1,0 +1,26 @@
+meta {
+  name: Daftar Genre
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/comic/genres
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Semua genre.
+
+  `GET /comic/genres`
+
+  ```
+  status, message
+  data[]: value (untuk /comic/genre/:genre), name
+  ```
+}

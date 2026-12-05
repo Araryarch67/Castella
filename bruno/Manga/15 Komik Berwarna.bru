@@ -1,0 +1,31 @@
+meta {
+  name: Komik Berwarna
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/comic/berwarna/:page
+  body: none
+  auth: none
+}
+
+params:path {
+  page: 1
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik berwarna per halaman. Lambat (~3 detik).
+
+  `GET /comic/berwarna/:page`
+
+  ```
+  status, message
+  data { page, total, success, results[] }
+  results[]: title, thumbnail, type, genre, url, detailUrl, description, ...
+  ```
+}

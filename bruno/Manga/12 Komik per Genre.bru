@@ -1,0 +1,37 @@
+meta {
+  name: Komik per Genre
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/comic/genre/:genre?page=1&limit=20
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+  limit: 20
+}
+
+params:path {
+  genre: action
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik untuk satu genre. limit max 50.
+
+  `GET /comic/genre/:genre`
+
+  ```
+  genre
+  comics[]: title, link, image, chapter, status, rating, genre
+  pagination: { current_page, per_page, total, has_more }
+  metadata { total_found, returned, cache_enabled }
+  ```
+}

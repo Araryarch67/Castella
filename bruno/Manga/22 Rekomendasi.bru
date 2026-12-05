@@ -1,0 +1,30 @@
+meta {
+  name: Rekomendasi
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/comic/recommendations?limit=10
+  body: none
+  auth: none
+}
+
+params:query {
+  limit: 10
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Rekomendasi berdasarkan popularitas. limit max 20. Opsional: based_on.
+
+  `GET /comic/recommendations`
+
+  ```
+  based_on, count, generated_at
+  recommendations[]: title, link, image, chapter, recommendation_score, reason
+  ```
+}

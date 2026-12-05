@@ -1,0 +1,39 @@
+meta {
+  name: Advanced Search
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/comic/advanced-search?q=naruto&type=all&status=all&genre=all&year=all&sort=relevance&page=1&limit=20
+  body: none
+  auth: none
+}
+
+params:query {
+  q: naruto
+  type: all
+  status: all
+  genre: all
+  year: all
+  sort: relevance
+  page: 1
+  limit: 20
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Pencarian dengan filter. q wajib (tanpa q: HTTP 400 "Query parameter is required").
+
+  `GET /comic/advanced-search`
+
+  ```
+  query, filters { type, status, genre, year, sort }
+  comics[]
+  pagination: { current_page, per_page, total, has_more }
+  Catatan: comics kosong saat dicek, pakai /comic/search.
+  ```
+}

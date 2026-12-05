@@ -1,0 +1,27 @@
+meta {
+  name: Analytics
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{baseUrl}}/comic/analytics
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Analytics dan statistik detail API.
+
+  `GET /comic/analytics`
+
+  ```
+  api_info { version, total_endpoints, cache_enabled, rate_limiting },
+  performance { uptime_seconds, memory_usage, cache_stats },
+  endpoints[] { path, status, cache, method }, last_updated
+  ```
+}

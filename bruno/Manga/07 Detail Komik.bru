@@ -1,0 +1,33 @@
+meta {
+  name: Detail Komik
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/comic/comic/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: naruto-konohas-story-the-steam-ninja-scrolls
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Detail komik dan daftar chapter.
+
+  `GET /comic/comic/:slug`
+
+  ```
+  slug, title, title_indonesian, image, synopsis, synopsis_full, summary, background_story,
+  metadata { type, author, status, concept, age_rating, reading_direction },
+  genres[] { name, slug, link },
+  chapters[] { chapter, slug, link, date },
+  similar_manga[]
+  ```
+}

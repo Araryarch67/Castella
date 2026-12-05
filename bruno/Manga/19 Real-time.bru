@@ -1,0 +1,33 @@
+meta {
+  name: Real-time
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/comic/realtime?count=48&fresh=false&categories=all&randomize=false
+  body: none
+  auth: none
+}
+
+params:query {
+  count: 48
+  fresh: false
+  categories: all
+  randomize: false
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Data real-time, parallel fetching. count max 100.
+
+  `GET /comic/realtime`
+
+  ```
+  comics[]: title, link, image, chapter, rating, source_priority, source_url
+  metadata { total_fetched, returned, sources_checked, fresh_only, randomized, categories, timestamp }
+  ```
+}

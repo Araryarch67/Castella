@@ -1,0 +1,27 @@
+meta {
+  name: Performance Comparison
+  type: http
+  seq: 28
+}
+
+get {
+  url: {{baseUrl}}/comic/comparison
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Perbandingan API vs scroll website.
+
+  `GET /comic/comparison`
+
+  ```
+  website_scroll { method, data_count, limitation, sample[] },
+  api_unlimited { method, data_count, advantage, sample[] },
+  performance_ratio { ... }, recommendation { ... }
+  ```
+}

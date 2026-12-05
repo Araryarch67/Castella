@@ -1,0 +1,32 @@
+meta {
+  name: Baca Chapter
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/comic/chapter/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: naruto-konohas-story-the-steam-ninja-scrolls-chapter-15
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Gambar-gambar satu chapter.
+
+  `GET /comic/chapter/:slug`
+
+  ```
+  manga_title, chapter_title,
+  navigation { previousChapter, nextChapter, chapterList },
+  images[]: URL gambar asli,
+  imagesproxy[]: URL lewat /comic/proxy (pakai ini di app)
+  ```
+}

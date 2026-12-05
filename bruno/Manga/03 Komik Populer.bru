@@ -1,0 +1,31 @@
+meta {
+  name: Komik Populer
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/comic/populer?page=1&limit=20
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+  limit: 20
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik populer. limit max 50. Cache 5 menit.
+
+  `GET /comic/populer`
+
+  ```
+  comics[]: title, link, image, chapter
+  pagination: { current_page, per_page, total, has_more }
+  ```
+}

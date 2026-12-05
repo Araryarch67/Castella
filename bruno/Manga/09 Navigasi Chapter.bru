@@ -1,0 +1,29 @@
+meta {
+  name: Navigasi Chapter
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/comic/chapter/:slug/navigation
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: naruto-konohas-story-the-steam-ninja-scrolls-chapter-15
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Prev/next chapter tanpa gambar.
+
+  `GET /comic/chapter/:slug/navigation`
+
+  ```
+  currentChapter, previousChapter (slug atau null), nextChapter (slug atau null), chapterList
+  ```
+}

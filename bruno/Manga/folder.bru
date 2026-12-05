@@ -1,0 +1,17 @@
+meta {
+  name: Manga
+  seq: 2
+}
+
+docs {
+  Sumber: Komiku (manga, manhwa, manhua). Prefix semua path: `/comic`.
+
+  Beda dengan Anime: tidak ada amplop standar. Sebagian endpoint memakai
+  `{ status, creator, message, data }`, sebagian lagi langsung `{ creator, comics: [], pagination }`.
+  Cek `docs` tiap request.
+
+  Alur baca: terbaru/populer/search -> `slug` -> `/comic/comic/:slug` -> `chapters[].slug`
+  -> `/comic/chapter/:slug` -> `imagesproxy[]` (pakai ini, gambar asli bisa diblok hotlink).
+
+  Dicek 2026-12-05: `homepage`, `random`, `browse` dan `advanced-search` mengembalikan list kosong.
+}

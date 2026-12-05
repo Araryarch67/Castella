@@ -1,0 +1,33 @@
+meta {
+  name: Unlimited
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/comic/unlimited?type=all&max_pages=3&aggressive=false
+  body: none
+  auth: none
+}
+
+params:query {
+  type: all
+  max_pages: 3
+  aggressive: false
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Deep crawling, data maksimum. max_pages max 6.
+
+  `GET /comic/unlimited`
+
+  ```
+  type
+  comics[]: title, link, image, chapter, rating, genre, status, fetched_at
+  metadata { total_sources, total_comics, total_pages_detected, aggressive_mode, duration_seconds, ... }
+  ```
+}

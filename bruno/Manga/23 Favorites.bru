@@ -1,0 +1,26 @@
+meta {
+  name: Favorites
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/comic/favorites
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Bookmark. Belum diimplementasikan server (butuh database), hanya sample_data.
+
+  `GET /comic/favorites`
+
+  ```
+  message, note, example_usage
+  sample_data[]: title, link, image, added_date
+  ```
+}

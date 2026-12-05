@@ -1,10 +1,13 @@
 docs {
-  # Otakudesu API
+  # Sanka Vollerei API: Anime + Manga
 
   Base URL: `{{baseUrl}}` (pilih environment **Production**).
   Semua endpoint `GET`, tanpa auth.
 
-  ## Bentuk respons
+  - Folder **Anime**: `/anime/*`, sumber Otakudesu.
+  - Folder **Manga**: `/comic/*`, sumber Komiku. Bentuk respons beda, lihat docs folder Manga.
+
+  ## Bentuk respons Anime
 
   ```json
   {
@@ -24,7 +27,7 @@ docs {
     `{ currentPage, hasPrevPage, prevPage, hasNextPage, nextPage, totalPages }`.
   - `animeId`, `episodeId`, `genreId`, `serverId` adalah slug untuk endpoint lain.
 
-  ## Alur nonton
+  ## Alur nonton (Anime)
 
   1. `/anime/home` atau `/anime/search/:keyword` -> ambil `animeId`
   2. `/anime/anime/:slug` -> `episodeList[].episodeId`

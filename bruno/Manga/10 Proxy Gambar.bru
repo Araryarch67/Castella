@@ -1,0 +1,29 @@
+meta {
+  name: Proxy Gambar
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/comic/proxy?url=https://komiku.org/asset/img/opening.webp
+  body: none
+  auth: none
+}
+
+params:query {
+  url: https://komiku.org/asset/img/opening.webp
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Proxy gambar chapter. Tidak ada di halaman docs; URL-nya muncul di imagesproxy[] dari Baca Chapter.
+
+  `GET /comic/proxy`
+
+  ```
+  Respons: bytes gambar, bukan JSON.
+  ```
+}

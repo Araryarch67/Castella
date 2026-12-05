@@ -1,0 +1,31 @@
+meta {
+  name: Infinite Load
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/comic/infinite?page=1
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Infinite scroll per halaman (24 item).
+
+  `GET /comic/infinite`
+
+  ```
+  type, infinite_scroll
+  comics[]: title, link, image, chapter, type, source
+  pagination: { current_page, per_page, total, has_more, next_page }
+  ```
+}

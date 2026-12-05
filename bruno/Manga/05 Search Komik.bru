@@ -1,0 +1,32 @@
+meta {
+  name: Search Komik
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/comic/search?q=naruto&page=1&limit=20
+  body: none
+  auth: none
+}
+
+params:query {
+  q: naruto
+  page: 1
+  limit: 20
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Cari komik. q wajib.
+
+  `GET /comic/search`
+
+  ```
+  status, message, q, url, total
+  data[]: title, altTitle, slug, href, thumbnail, type, genre, description
+  ```
+}

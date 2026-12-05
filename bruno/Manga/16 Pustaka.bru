@@ -1,0 +1,31 @@
+meta {
+  name: Pustaka
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/comic/pustaka/:page
+  body: none
+  auth: none
+}
+
+params:path {
+  page: 1
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Perpustakaan komik per halaman. Lambat (~3 detik).
+
+  `GET /comic/pustaka/:page`
+
+  ```
+  page
+  results[]: title, thumbnail, type, genre, url, detailUrl, description, stats,
+    firstChapter { title, url }, latestChapter { title, url }
+  ```
+}

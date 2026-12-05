@@ -1,0 +1,26 @@
+meta {
+  name: Full Stats
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/comic/fullstats
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Hasil tes semua endpoint dan status server.
+
+  `GET /comic/fullstats`
+
+  ```
+  server_status, endpoints_tested, working_endpoints, failed_endpoints, total_available_endpoints,
+  test_results { <endpoint>: { status, count?, response_time? } }, last_check, uptime, memory_usage
+  ```
+}

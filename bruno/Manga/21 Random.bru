@@ -1,0 +1,26 @@
+meta {
+  name: Random
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{baseUrl}}/comic/random
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Komik acak untuk discovery.
+
+  `GET /comic/random`
+
+  ```
+  status, message, data[]
+  Catatan: data kosong saat dicek.
+  ```
+}
