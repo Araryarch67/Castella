@@ -178,7 +178,26 @@ impl eframe::App for App {
         self.player = None;
     }
 
+    /// Android 15 draws edge-to-edge: report the system bars as egui's safe area, which keeps the
+    /// root UI, panels and anchored areas clear of the status and navigation bars.
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        // JNI is slow-ish, so the insets are re-read once a second (rotation, bar changes).
+        static CACHE: Mutex<Option<(Instant, Option<[f32; 4]>)>> = Mutex::new(None);
+        let Ok(mut cache) = CACHE.lock() else { return };
+        if cache.is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(1)) {
+            *cache = Some((Instant::now(), crate::system::android::insets()));
+        }
+        if let Some((_, Some([l, t, r, b]))) = *cache {
+            let ppp = ctx.pixels_per_point();
+            raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left: l / ppp, top: t / ppp, right: r / ppp, bottom: b / ppp }));
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        splash(ui.ctx());
         if !self.placed {
             self.placed = titlebar::center(ui.ctx());
         }
@@ -317,4 +336,37 @@ impl eframe::App for App {
             self.bottom_bars(ui, width, !wide, offset);
         }
     }
+}
+
+/// Launch splash over the first moments: the logo eases in, holds, then the whole cover fades
+/// away onto the already-loading home page. Swallows input while it is up.
+fn splash(ctx: &egui::Context) {
+    const HOLD: f32 = 1.1;
+    const FADE: f32 = 0.35;
+    let t = ctx.input(|i| i.time) as f32;
+    if t > HOLD + FADE {
+        return;
+    }
+    ctx.request_repaint();
+    let ease = |x: f32| 1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3);
+    let cover = 1.0 - ease((t - HOLD) / FADE);
+    let screen = ctx.viewport_rect();
+    egui::Area::new(egui::Id::unique("splash")).order(egui::Order::Tooltip).fixed_pos(screen.min).constrain(false).show(ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
+        let s = M3Theme::scheme(ui);
+        let p = ui.painter();
+        p.rect_filled(rect, 0, theme::c(s.surface).gamma_multiply(cover));
+        let grow = ease(t / 0.6);
+        let alpha = grow * cover;
+        let size = 112.0 * (0.8 + 0.2 * grow) * (1.0 + 0.15 * (1.0 - cover));
+        let center = rect.center() - Vec2::new(0.0, 20.0);
+        if let Some(logo) = crate::system::logo(ctx) {
+            egui::Image::from_texture(SizedTexture::from_handle(&logo))
+                .corner_radius(size * 0.28)
+                .tint(Color32::WHITE.gamma_multiply(alpha))
+                .paint_at(ui, Rect::from_center_size(center, Vec2::splat(size)));
+        }
+        let font = castella::type_style("titleLarge").resolve(ui.style());
+        p.text(center + Vec2::new(0.0, size / 2.0 + 20.0 + 8.0 * (1.0 - grow)), egui::Align2::CENTER_TOP, "Castella", font, theme::c(s.on_surface).gamma_multiply(alpha));
+    });
 }
