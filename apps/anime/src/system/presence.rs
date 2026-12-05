@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Discord application id. Leave empty to turn presence off; `CASTELLA_DISCORD_APP_ID` overrides it.
-const APP_ID: &str = "";
+const APP_ID: &str = "1578834055099580559";
 
 /// Discord activity types.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -80,7 +80,7 @@ fn run(id: String, rx: Receiver<Option<Activity>>) {
     loop {
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(a) => {
-                want = a;
+                want = a.map(with_cover);
                 dirty = true;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -107,40 +107,92 @@ type Pipe = std::fs::File;
 #[cfg(unix)]
 type Pipe = std::os::unix::net::UnixStream;
 
-fn open(i: u8) -> Option<Pipe> {
+/// Every place a Discord client may listen: pipes 0-9, and on Unix also the Flatpak and Snap
+/// sandboxes' sub-directories. Several clients (stable, PTB, Canary) take the low numbers in turn.
+fn endpoints() -> Vec<String> {
     #[cfg(windows)]
     {
-        std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok()
+        (0..10).map(|i| format!(r"\\.\pipe\discord-ipc-{i}")).collect()
     }
     #[cfg(unix)]
     {
         let dir = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().find_map(|k| std::env::var(k).ok()).unwrap_or_else(|| "/tmp".to_owned());
-        std::os::unix::net::UnixStream::connect(format!("{dir}/discord-ipc-{i}")).ok()
+        let subs = ["", "app/com.discordapp.Discord/", "app/com.discordapp.DiscordCanary/", "snap.discord/", "snap.discord-canary/", ".flatpak/dev.vencord.Vesktop/xdg-run/"];
+        let dir = &dir;
+        subs.iter().flat_map(|sub| (0..10).map(move |i| format!("{dir}/{sub}discord-ipc-{i}"))).collect()
     }
 }
 
+fn open(path: &str) -> Option<Pipe> {
+    #[cfg(windows)]
+    {
+        std::fs::OpenOptions::new().read(true).write(true).open(path).ok()
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::net::UnixStream::connect(path).ok()
+    }
+}
+
+/// First endpoint that completes the handshake: an open pipe can still belong to a client that
+/// rejects us or never answers, so the next one is tried instead of giving up.
 fn connect(id: &str) -> Option<Pipe> {
-    let mut pipe = (0..10).find_map(open)?;
-    write_frame(&mut pipe, 0, &serde_json::json!({ "v": 1, "client_id": id })).ok()?;
-    // READY (or an error frame for a bad id; then the next write fails and we retry later).
-    read_frame(&mut pipe).ok()?;
-    Some(pipe)
+    endpoints().iter().find_map(|path| {
+        let mut pipe = open(path)?;
+        write_frame(&mut pipe, 0, &serde_json::json!({ "v": 1, "client_id": id })).ok()?;
+        // READY, or a CLOSE frame (read_frame errors) for a bad id.
+        read_frame(&mut pipe).ok()?;
+        Some(pipe)
+    })
+}
+
+/// Swap the source poster for the AniList cover: Discord's image proxy often cannot fetch the
+/// sources' CDNs (the card then shows "?") and rejects URLs over 256 characters. Runs on the
+/// presence thread, so the lookup never blocks the UI; AniList answers are cached per title.
+fn with_cover(mut a: Activity) -> Activity {
+    if a.image.is_some()
+        && let Some(cover) = crate::api::fetch_anilist(&a.details).ok().and_then(|m| m.cover_image.extra_large)
+    {
+        a.image = Some(cover);
+    }
+    a.image = a.image.filter(|u| u.len() <= 256);
+    a
+}
+
+/// The SET_ACTIVITY payload. Discord rejects `null` for any optional field ("end must be a
+/// number"), so absent values are left out instead.
+fn activity_json(a: &Activity) -> serde_json::Value {
+    let mut v = serde_json::json!({ "type": a.kind as u8, "details": clip(&a.details), "state": clip(&a.state) });
+    let mut times = serde_json::Map::new();
+    for (key, t) in [("start", a.start), ("end", a.end)] {
+        if let Some(t) = t {
+            times.insert(key.into(), t.into());
+        }
+    }
+    if !times.is_empty() {
+        v["timestamps"] = times.into();
+    }
+    if let Some(img) = &a.image {
+        v["assets"] = serde_json::json!({ "large_image": img });
+        if let Some(text) = &a.image_text {
+            v["assets"]["large_text"] = clip(text).into();
+        }
+    }
+    v
 }
 
 fn send_activity(pipe: &mut Pipe, activity: &Option<Activity>) -> std::io::Result<()> {
-    let act = activity.as_ref().map(|a| {
-        let mut v = serde_json::json!({ "type": a.kind as u8, "details": clip(&a.details), "state": clip(&a.state) });
-        if a.start.is_some() || a.end.is_some() {
-            v["timestamps"] = serde_json::json!({ "start": a.start, "end": a.end });
-        }
-        if let Some(img) = &a.image {
-            v["assets"] = serde_json::json!({ "large_image": img, "large_text": a.image_text.as_deref().map(clip) });
-        }
-        v
-    });
+    let act = activity.as_ref().map(activity_json);
     let nonce = format!("{}", Instant::now().elapsed().as_nanos() ^ unix_now() as u128);
     write_frame(pipe, 1, &serde_json::json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": act }, "nonce": nonce }))?;
-    read_frame(pipe).map(|_| ())
+    let (_, body) = read_frame(pipe)?;
+    // A rejected payload still arrives as a normal frame, with "evt":"ERROR"; resending the same
+    // payload would fail again, so it is only logged and the connection kept.
+    let reply: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    if reply["evt"] == "ERROR" {
+        eprintln!("discord presence rejected: {}", reply["data"]["message"]);
+    }
+    Ok(())
 }
 
 /// Discord rejects text fields over 128 characters (and under 2).
@@ -182,6 +234,33 @@ fn read_frame(pipe: &mut Pipe) -> std::io::Result<(u32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_json_has_no_nulls() {
+        let a = Activity {
+            kind: Kind::Watching,
+            details: "One Piece".into(),
+            state: "Episode 1".into(),
+            start: Some(100),
+            end: None,
+            image: Some("https://x/y.jpg".into()),
+            image_text: None,
+        };
+        let v = activity_json(&a);
+        assert_eq!(v["timestamps"], serde_json::json!({ "start": 100 }));
+        assert_eq!(v["assets"], serde_json::json!({ "large_image": "https://x/y.jpg" }));
+        assert!(!v.to_string().contains("null"));
+    }
+
+    #[test]
+    #[ignore = "needs a running Discord client"]
+    fn shows_in_discord() {
+        let mut p = connect(APP_ID).expect("no Discord IPC pipe completed the handshake");
+        let a = Activity { kind: Kind::Watching, details: "One Piece".into(), state: "Episode 1".into(), start: Some(unix_now()), end: None, image: None, image_text: None };
+        write_frame(&mut p, 1, &serde_json::json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": activity_json(&a) }, "nonce": "1" })).unwrap();
+        let (_, body) = read_frame(&mut p).unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains("\"evt\":\"ERROR\""), "{}", String::from_utf8_lossy(&body));
+    }
 
     #[test]
     fn clips_text_to_discord_limits() {
