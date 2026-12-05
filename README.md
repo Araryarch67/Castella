@@ -88,7 +88,7 @@ Install the Android SDK and NDK, then:
 rustup target add aarch64-linux-android
 cargo install cargo-apk
 export ANDROID_HOME=/path/to/sdk ANDROID_NDK_ROOT=/path/to/sdk/ndk/<version>
-cargo apk build -p castella-anime --release
+cargo apk build -p castella-anime --release --lib
 ```
 
 The APK lands in `target/release/apk/castella.apk`.
