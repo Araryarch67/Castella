@@ -606,6 +606,8 @@ dependencies = [
  "eframe",
  "egui-winit",
  "image",
+ "jni",
+ "ndk-context",
  "rfd",
  "serde",
  "serde_json",

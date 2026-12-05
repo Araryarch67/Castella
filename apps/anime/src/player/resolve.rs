@@ -2,6 +2,8 @@
 
 use super::*;
 
+// Android hands the URL to the device player, so the probed duration goes unused there.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) struct Resolved {
     pub(crate) episode: EpisodeDetail,
     pub(crate) url: String,
@@ -13,9 +15,9 @@ pub(crate) struct Resolved {
 
 #[cfg(not(target_os = "android"))]
 const NO_FFMPEG: &str = "Pemutar butuh ffmpeg. Pasang ffmpeg (winget install ffmpeg) lalu coba lagi.";
-// shortcut: playback runs ffmpeg/ffplay as processes, which Android lacks; needs a native decoder to work there.
+// Android streams play in the device's video player; only local files still need ffmpeg.
 #[cfg(target_os = "android")]
-const NO_FFMPEG: &str = "Pemutar video belum tersedia di Android. Manga, novel dan batch download tetap bisa dipakai.";
+const NO_FFMPEG: &str = "Video lokal belum bisa diputar di Android.";
 
 pub(crate) fn resolve(id: String, known: Option<EpisodeDetail>, quality: Option<usize>, server: Option<usize>) -> Result<Resolved, String> {
     if let Some(episode) = crate::local::episode(&id) {
@@ -29,7 +31,7 @@ pub(crate) fn resolve(id: String, known: Option<EpisodeDetail>, quality: Option<
         Some(e) => e,
         None => api::fetch_episode(&id)?,
     };
-    if !ffmpeg_installed() {
+    if cfg!(not(target_os = "android")) && !ffmpeg_installed() {
         return Err(NO_FFMPEG.to_owned());
     }
     let (url, embed, label, duration) = stream(&id, &episode, quality, server)?;
@@ -56,7 +58,9 @@ pub(crate) fn stream(id: &str, episode: &EpisodeDetail, quality: Option<usize>, 
     if let Some(hit) = STREAMS.lock().ok().and_then(|s| s.get(&key).cloned()) {
         return Ok(hit);
     }
-    let found = api::resolve_stream(episode, quality, server, probe_duration)?;
+    // Android has no ffprobe; the device player checks the stream itself.
+    let probe: fn(&str) -> Option<f32> = if cfg!(target_os = "android") { |_| Some(0.0) } else { probe_duration };
+    let found = api::resolve_stream(episode, quality, server, probe)?;
     if let Ok(mut s) = STREAMS.lock() {
         s.insert(key, found.clone());
     }

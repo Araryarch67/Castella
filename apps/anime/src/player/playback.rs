@@ -71,6 +71,7 @@ pub struct Playback {
 }
 
 impl Playback {
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub(crate) fn new(url: String, duration: f32) -> Self {
         Self {
             url,

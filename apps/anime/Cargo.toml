@@ -28,6 +28,9 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["android-native-activity"] }
 egui-winit = { version = "0.38", default-features = false }
+# JNI calls: system-bar insets and opening videos in the device player.
+jni = "0.22"
+ndk-context = "0.1"
 
 [package.metadata.android]
 package = "id.castella.anime"

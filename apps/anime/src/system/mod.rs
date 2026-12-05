@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod history;
 pub mod local;
 pub mod presence;

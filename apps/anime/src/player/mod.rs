@@ -141,6 +141,7 @@ impl Player {
         self.job = Some(api::spawn(ctx, move || resolve(id, known, q, server)));
     }
 
+    #[cfg_attr(target_os = "android", allow(unused_variables))]
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.job else { return };
         let Some(done) = job.lock().ok().and_then(|mut s| s.take()) else {
@@ -153,10 +154,15 @@ impl Player {
                 self.server_label = Some(r.server);
                 self.detail = Some(r.episode);
                 self.url = Some(r.url.clone());
-                let mut pb = Playback::new(r.url, r.duration);
-                pb.set_volume(self.volume);
-                pb.start(ctx, self.resume_at);
-                self.playback = Some(pb);
+                #[cfg(target_os = "android")]
+                self.open_external();
+                #[cfg(not(target_os = "android"))]
+                {
+                    let mut pb = Playback::new(r.url, r.duration);
+                    pb.set_volume(self.volume);
+                    pb.start(ctx, self.resume_at);
+                    self.playback = Some(pb);
+                }
                 // Local files have no source anime; they already live in Pustaka.
                 if let Some(a) = &self.source {
                     history::record(Kind::Anime, &a.anime_id, &self.anime, &self.poster, &format!("Episode {}", self.number()), &self.episode_id);
@@ -167,6 +173,16 @@ impl Player {
                 self.embed = e.lines().nth(1).map(str::to_owned).or(self.embed.take());
                 self.error = Some(e.lines().next().unwrap_or_default().to_owned());
             }
+        }
+    }
+
+    /// Android: hand the resolved stream to the device's video player.
+    #[cfg(target_os = "android")]
+    fn open_external(&mut self) {
+        if let Some(url) = &self.url
+            && !crate::system::android::open_video(url)
+        {
+            self.error = Some("Tidak ada aplikasi pemutar video. Pasang VLC atau MX Player lalu coba lagi.".to_owned());
         }
     }
 

@@ -151,6 +151,16 @@ impl Player {
                 pb.toggle(&ctx);
             }
         }
+        // Android plays in the device's video player; the play button opens it again.
+        #[cfg(target_os = "android")]
+        if self.playback.is_none() && self.url.is_some() {
+            let r = child.interact(Rect::from_center_size(c0, Vec2::splat(72.0)), child.scope_id().with("play"), Sense::click());
+            child.painter().circle_filled(c0, 30.0, Color32::from_black_alpha(40));
+            paint_play_pause(child.painter(), c0, 34.0, 0.0, Color32::WHITE);
+            if r.clicked() {
+                self.open_external();
+            }
+        }
 
         // Bottom row: time on the left (volume slider replaces it while open); next and fullscreen on the right.
         let row = Rect::from_min_max(pos2(rect.left() + 8.0, rect.bottom() - 84.0), pos2(rect.right() - 8.0, rect.bottom() - 40.0));
