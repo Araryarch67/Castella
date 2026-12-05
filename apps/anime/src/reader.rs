@@ -25,6 +25,8 @@ pub struct Reader {
     mode: Mode,
     page: usize,
     progress: f32,
+    /// The next chapter was prefetched for this one.
+    warmed: bool,
 }
 
 pub enum Action {
@@ -34,7 +36,7 @@ pub enum Action {
 
 impl Reader {
     pub fn open(ctx: &egui::Context, manga: String, chapters: Vec<ChapterRef>, slug: String) -> Self {
-        let mut r = Self { manga, chapters, slug: String::new(), job: None, data: None, error: None, bars: true, mode: Mode::Scroll, page: 0, progress: 0.0 };
+        let mut r = Self { manga, chapters, slug: String::new(), job: None, data: None, error: None, bars: true, mode: Mode::Scroll, page: 0, progress: 0.0, warmed: false };
         r.load(ctx, None, slug);
         r
     }
@@ -47,6 +49,7 @@ impl Reader {
         self.error = None;
         self.page = 0;
         self.progress = 0.0;
+        self.warmed = false;
         self.bars = true;
         self.slug = slug.clone();
         self.job = Some(api::spawn(ctx, move || api::fetch_chapter(&slug)));
@@ -65,6 +68,13 @@ impl Reader {
 
     pub fn page_ui(&mut self, ui: &mut Ui, images: &mut Images) -> Action {
         let ctx = ui.ctx().clone();
+        if !self.warmed
+            && self.progress > 0.5
+            && let (_, Some(next)) = self.neighbours()
+        {
+            self.warmed = true;
+            api::warm_chapter(next);
+        }
         if let Some(done) = self.job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) {
             self.job = None;
             match done {
@@ -145,36 +155,33 @@ impl Reader {
 
     fn scroll_view(&mut self, ui: &mut Ui, images: &mut Images, urls: &[String], next: &Option<String>, go: &mut Option<String>) {
         let ctx = ui.ctx().clone();
-        let out = egui::ScrollArea::vertical()
-            .id_salt(("reader", self.slug.clone()))
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let width = ui.available_width();
-                // Load only pages near the viewport.
-                let near = ui.clip_rect().expand2(vec2(0.0, 2400.0));
-                for url in urls {
-                    let guess = Rect::from_min_size(ui.cursor().min, vec2(width, width * 1.45));
-                    let tex = if near.intersects(guess) { images.get_page(&ctx, url) } else { None };
-                    let h = tex.map_or(width * 1.45, |t| width * t.size.y / t.size.x.max(1.0));
-                    let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
-                    match tex {
-                        Some(t) => {
-                            ui.painter().image(t.id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                        }
-                        None if ui.is_rect_visible(r) => {
-                            ui.painter().rect_filled(r, 0, c(M3Theme::scheme(ui).surface_container_lowest));
-                            paint_loading_indicator(ui, Rect::from_center_size(r.center(), Vec2::splat(48.0)), true);
-                        }
-                        None => {}
+        let out = egui::ScrollArea::vertical().id_salt(("reader", self.slug.clone())).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let width = ui.available_width();
+            // Load only pages near the viewport.
+            let near = ui.clip_rect().expand2(vec2(0.0, 2400.0));
+            for url in urls {
+                let guess = Rect::from_min_size(ui.cursor().min, vec2(width, width * 1.45));
+                let tex = if near.intersects(guess) { images.get_page(&ctx, url) } else { None };
+                let h = tex.map_or(width * 1.45, |t| width * t.size.y / t.size.x.max(1.0));
+                let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+                match tex {
+                    Some(t) => {
+                        ui.painter().image(t.id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                     }
-                    if resp.clicked() {
-                        self.bars = !self.bars;
+                    None if ui.is_rect_visible(r) => {
+                        ui.painter().rect_filled(r, 0, c(M3Theme::scheme(ui).surface_container_lowest));
+                        paint_loading_indicator(ui, Rect::from_center_size(r.center(), Vec2::splat(48.0)), true);
                     }
+                    None => {}
                 }
-                end_of_chapter(ui, next, go);
-                ui.add_space(96.0);
-            });
+                if resp.clicked() {
+                    self.bars = !self.bars;
+                }
+            }
+            end_of_chapter(ui, next, go);
+            ui.add_space(96.0);
+        });
         let max = (out.content_size.y - out.inner_rect.height()).max(1.0);
         self.progress = (out.state.clamped_offset().y / max).clamp(0.0, 1.0);
     }
@@ -257,7 +264,9 @@ impl Reader {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let text = match self.mode {
-                        Mode::Pages if count > 0 => format!("Halaman {} dari {}", self.page + 1, count),
+                        Mode::Pages if count > 0 => {
+                            format!("Halaman {} dari {}", self.page + 1, count)
+                        }
                         _ => format!("{}%", (self.progress * 100.0).round()),
                     };
                     ui.label(RichText::new(text).text_style(type_style("labelLarge")).color(c(s.on_surface_variant)));

@@ -36,8 +36,9 @@ impl Detail {
         }
     }
 
+    /// Tall poster-style header on phones, a wide banner on desktop.
     pub fn header_height(width: f32) -> f32 {
-        width.min(560.0) * 0.95
+        if crate::layout::expanded(width) { (width * 0.3).clamp(280.0, 400.0) } else { width.min(560.0) * 0.95 }
     }
 
     pub fn title(&self) -> &str {
@@ -54,7 +55,6 @@ impl Detail {
 
     pub fn page(&mut self, ui: &mut Ui, art: Option<SizedTexture>, side: f32) -> Action {
         self.poll();
-        let s = M3Theme::scheme(ui);
         let mut action = Action::None;
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(width, Self::header_height(width)), Sense::hover());
@@ -62,12 +62,13 @@ impl Detail {
         if back_button(ui, rect.min + vec2(8.0, 12.0)) {
             action = Action::Back;
         }
-        self.schedule_card(ui, Rect::from_min_size(pos2(rect.left() + side, rect.bottom() - 70.0), vec2(width - side * 2.0, 60.0)));
+        let pad = crate::layout::inset(width, side);
+        self.schedule_card(ui, Rect::from_min_size(pos2(rect.left() + pad, rect.bottom() - 70.0), vec2(width - pad * 2.0, 60.0)));
 
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(side as i8, 0)).show(ui, |ui| {
+        crate::layout::column(ui, side, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             title(ui, self.title());
-            let Some(d) = &self.data else {
+            let Some(d) = self.data.take() else {
                 match self.error.clone() {
                     Some(e) => {
                         ui.label(RichText::new(e).text_style(type_style("bodyMedium")).color(ui.visuals().error_fg_color));
@@ -81,67 +82,100 @@ impl Detail {
                 }
                 return;
             };
-            if !d.japanese.is_empty() {
-                ui.add_space(-8.0);
-                ui.label(RichText::new(&d.japanese).text_style(type_style("bodyLarge")).color(c(s.on_surface_variant)));
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                if !d.score.is_empty() {
-                    score(ui, &d.score);
+            // Desktop: details on the left, the episode list beside them.
+            if ui.available_width() >= 760.0 {
+                let mut st = (&mut *self, &mut action, Some(d));
+                crate::layout::two_columns(
+                    ui,
+                    0.56,
+                    32.0,
+                    &mut st,
+                    |(me, act, d), ui| {
+                        if let Some(a) = d.as_ref().and_then(|d| me.info(ui, d)) {
+                            **act = a;
+                        }
+                    },
+                    |(me, act, d), ui| {
+                        me.data = d.take();
+                        if let Some(id) = me.episode_section(ui) {
+                            **act = Action::Play(id);
+                        }
+                    },
+                );
+            } else {
+                if let Some(a) = self.info(ui, &d) {
+                    action = a;
                 }
-                for t in [&d.studios, &d.aired, &d.kind] {
-                    if !t.is_empty() {
-                        tag(ui, t, false);
-                    }
+                self.data = Some(d);
+                ui.add_space(12.0);
+                if let Some(id) = self.episode_section(ui) {
+                    action = Action::Play(id);
                 }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                for g in &d.genre_list {
-                    tag(ui, &g.title, true);
-                }
-            });
-            ui.add_space(8.0);
-            let first = d.episode_list.last().map(|e| e.episode_id.clone());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                let w = ui.available_width() - 12.0;
-                let watch = ui.add_enabled_ui(first.is_some(), |ui| icon_label_button(ui, ButtonKind::Filled, Icon::Play, "Mulai Tonton", vec2(w * 0.62, 52.0))).inner;
-                if watch.clicked() {
-                    action = Action::Play(first.clone().unwrap_or_default());
-                }
-                icon_label_button(ui, ButtonKind::Tonal, Icon::Add, "Simpan", vec2(w * 0.38, 52.0));
-            });
-
-            ui.add_space(12.0);
-            ui.label(RichText::new("Sinopsis").text_style(type_style("titleLarge")));
-            // egui's max_rows elides per paragraph, so collapsed shows the first paragraph only.
-            let more = d.synopsis.paragraphs.len() > 1;
-            let text = if self.expanded { d.synopsis.paragraphs.join("\n\n") } else { d.synopsis.paragraphs.first().cloned().unwrap_or_default() };
-            if !text.is_empty() {
-                let mut job = LayoutJob::single_section(text, TextFormat::simple(type_style("bodyLarge").resolve(ui.style()), c(s.on_surface_variant)));
-                job.wrap.max_width = ui.available_width();
-                if !self.expanded {
-                    job.wrap.max_rows = 5;
-                }
-                let g = ui.painter().layout_job(job);
-                let elided = g.elided || more;
-                let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-                ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
-                if elided || self.expanded {
-                    let label = if self.expanded { "Ringkas" } else { "Selengkapnya" };
-                    if ui.add(egui::Label::new(RichText::new(label).text_style(type_style("labelLarge")).color(c(s.primary))).sense(Sense::click())).clicked() {
-                        self.expanded = !self.expanded;
-                    }
-                }
-            }
-
-            ui.add_space(12.0);
-            if let Some(id) = self.episode_section(ui) {
-                action = Action::Play(id);
             }
         });
+        action
+    }
+
+    /// Japanese title, chips, actions and the synopsis.
+    fn info(&mut self, ui: &mut Ui, d: &crate::api::AnimeDetail) -> Option<Action> {
+        let s = M3Theme::scheme(ui);
+        let mut action = None;
+        if !d.japanese.is_empty() {
+            ui.add_space(-8.0);
+            ui.label(RichText::new(&d.japanese).text_style(type_style("bodyLarge")).color(c(s.on_surface_variant)));
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if !d.score.is_empty() {
+                score(ui, &d.score);
+            }
+            for t in [&d.studios, &d.aired, &d.kind] {
+                if !t.is_empty() {
+                    tag(ui, t, false);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for g in &d.genre_list {
+                tag(ui, &g.title, true);
+            }
+        });
+        ui.add_space(8.0);
+        let first = d.episode_list.last().map(|e| e.episode_id.clone());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let w = ui.available_width() - 12.0;
+            let watch = ui.add_enabled_ui(first.is_some(), |ui| icon_label_button(ui, ButtonKind::Filled, Icon::Play, "Mulai Tonton", vec2(w * 0.62, 52.0))).inner;
+            if watch.clicked() {
+                action = Some(Action::Play(first.clone().unwrap_or_default()));
+            }
+            icon_label_button(ui, ButtonKind::Tonal, Icon::Add, "Simpan", vec2(w * 0.38, 52.0));
+        });
+
+        ui.add_space(12.0);
+        ui.label(RichText::new("Sinopsis").text_style(type_style("titleLarge")));
+        // egui's max_rows elides per paragraph, so collapsed shows the first paragraph only.
+        let more = d.synopsis.paragraphs.len() > 1;
+        let text = if self.expanded { d.synopsis.paragraphs.join("\n\n") } else { d.synopsis.paragraphs.first().cloned().unwrap_or_default() };
+        if !text.is_empty() {
+            let mut job = LayoutJob::single_section(text, TextFormat::simple(type_style("bodyLarge").resolve(ui.style()), c(s.on_surface_variant)));
+            job.wrap.max_width = ui.available_width();
+            if !self.expanded {
+                job.wrap.max_rows = 5;
+            }
+            let g = ui.painter().layout_job(job);
+            let elided = g.elided || more;
+            let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+            ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+            if elided || self.expanded {
+                let label = if self.expanded { "Ringkas" } else { "Selengkapnya" };
+                if ui.add(egui::Label::new(RichText::new(label).text_style(type_style("labelLarge")).color(c(s.primary))).sense(Sense::click())).clicked() {
+                    self.expanded = !self.expanded;
+                }
+            }
+        }
+
         action
     }
 
@@ -219,16 +253,20 @@ impl Detail {
     }
 
     /// Compact bar shown once the header has scrolled away. Returns true on back.
-    pub fn top_bar(&self, ctx: &egui::Context, width: f32) -> bool {
+    pub fn top_bar(&self, ctx: &egui::Context, x: f32, width: f32) -> bool {
         let mut back = false;
-        egui::Area::new(egui::Id::unique("detail-top-bar")).fixed_pos(pos2(0.0, 0.0)).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("detail-top-bar")).fixed_pos(pos2(x, 0.0)).show(ctx, |ui| {
             let s = M3Theme::scheme(ui);
             let (r, _) = ui.allocate_exact_size(vec2(width, 64.0), Sense::hover());
             ui.painter().rect_filled(r, 0, c(s.surface_container));
             back = back_button(ui, r.min + vec2(8.0, 8.0));
             let max = width - 80.0;
-            let g = egui::WidgetText::from(RichText::new(self.title()).text_style(type_style("titleLarge")))
-                .into_galley(ui, Some(egui::TextWrapMode::Truncate), max, type_style("titleLarge"));
+            let g = egui::WidgetText::from(RichText::new(self.title()).text_style(type_style("titleLarge"))).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                max,
+                type_style("titleLarge"),
+            );
             ui.painter().galley(pos2(r.left() + 64.0, r.center().y - g.size().y / 2.0), g, c(s.on_surface));
         });
         back
@@ -236,7 +274,13 @@ impl Detail {
 }
 
 pub(crate) fn hover(r: &egui::Response) -> f32 {
-    if r.is_pointer_button_down_on() { state::PRESSED } else if r.hovered() { state::HOVER } else { 0.0 }
+    if r.is_pointer_button_down_on() {
+        state::PRESSED
+    } else if r.hovered() {
+        state::HOVER
+    } else {
+        0.0
+    }
 }
 
 /// White back arrow in a 48dp target at `at` (top-left). Paints over whatever is below.

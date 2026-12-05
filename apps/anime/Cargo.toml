@@ -9,8 +9,7 @@ castella = { path = "../.." }
 eframe = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 ureq = { version = "3", features = ["json"] }
 
-[dev-dependencies]
-serde_json = "1"
 
