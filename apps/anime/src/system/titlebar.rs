@@ -51,6 +51,11 @@ pub fn show(ui: &mut Ui, page: &str, can_back: bool) -> bool {
             back = can_back && resp.clicked();
             x += 28.0 * shown;
         }
+        if let Some(logo) = super::logo(&ctx) {
+            let r = Rect::from_min_size(pos2(x, cy - 10.0), Vec2::splat(20.0));
+            egui::Image::new(&logo).corner_radius(5).paint_at(ui, r);
+            x += 28.0;
+        }
         let brand = ui.painter().text(pos2(x, cy), egui::Align2::LEFT_CENTER, "Castella", egui::FontId::new(13.0, weight_family(BOLD)), c(s.on_surface));
         if !page.is_empty() {
             let quiet = c(s.on_surface_variant).gamma_multiply(0.8);

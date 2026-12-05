@@ -28,6 +28,7 @@ use castella::*;
 use eframe::egui::{self, Color32, ColorImage, Rect, RichText, Sense, TextureHandle, TextureOptions, Ui, Vec2, load::SizedTexture, pos2, vec2};
 
 use crate::api::{self, Episode, EpisodeDetail, Slot};
+use crate::history::{self, Kind};
 
 pub struct Player {
     /// The list entry this was opened from, for "Lihat detail anime".
@@ -156,6 +157,10 @@ impl Player {
                 pb.set_volume(self.volume);
                 pb.start(ctx, self.resume_at);
                 self.playback = Some(pb);
+                // Local files have no source anime; they already live in Pustaka.
+                if let Some(a) = &self.source {
+                    history::record(Kind::Anime, &a.anime_id, &self.anime, &self.poster, &format!("Episode {}", self.number()), &self.episode_id);
+                }
             }
             Err(e) => {
                 // The error ends with the last embed tried; keep it for the browser fallback.

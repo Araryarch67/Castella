@@ -74,7 +74,7 @@ impl App {
         match action {
             comic::Action::Back => self.comic = None,
             comic::Action::Read(slug) => {
-                let r = reader::Reader::open(&ctx, cp.title().to_owned(), cp.chapters(), slug);
+                let r = reader::Reader::open(&ctx, cp.title().to_owned(), cp.slug.clone(), cp.comic.image.clone(), cp.chapters(), slug);
                 // One thing at a time: reading over playing anime asks to pause it first.
                 if self.player.as_ref().and_then(|p| p.playback.as_ref()).is_some_and(|pb| pb.is_playing()) {
                     self.read_pending = Some(r);
@@ -120,6 +120,7 @@ impl App {
 
     pub(crate) fn detail_page(&mut self, ui: &mut Ui, frame: egui::Frame, width: f32, offset: f32) {
         let ctx = ui.ctx().clone();
+        let top = ui.available_rect_before_wrap().top();
         let Some(d) = &mut self.detail else { return };
         let art = self.images.get(&ctx, &d.anime.poster);
         let out = egui::CentralPanel::default()
@@ -137,7 +138,7 @@ impl App {
             .inner;
         let mut back = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if out.state.clamped_offset().y > detail::Detail::header_height(width) - 64.0 {
-            back |= d.top_bar(&ctx, pos2(offset, titlebar::HEIGHT), width);
+            back |= d.top_bar(&ctx, pos2(offset, top), width);
         }
         match out.inner {
             detail::Action::Back => back = true,

@@ -29,6 +29,7 @@ impl App {
         self.home_job = api::spawn(ctx, api::fetch_home);
         self.genres.clear();
         self.genres_job = None;
+        self.genres_error = None;
         self.results = None;
         self.pager = None;
         self.more_job = None;

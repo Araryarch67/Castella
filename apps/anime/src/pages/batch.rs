@@ -4,7 +4,7 @@ use castella::theme::c;
 use castella::*;
 use eframe::egui::{self, RichText, Ui, Vec2, load::SizedTexture};
 
-use super::{Standalone, error, hint, take};
+use super::{Standalone, error, hint, row_menu, take};
 use crate::api::{self, Batch, BatchDetail, Slot};
 
 pub struct BatchPage {
@@ -83,7 +83,8 @@ impl BatchPage {
             Some(Ok(list)) => {
                 for b in list {
                     let genres = b.genres.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", ");
-                    if list_item(ui, None, art(&b.poster), &b.title, &genres).row.clicked() {
+                    let r = list_item(ui, None, art(&b.poster), &b.title, &genres);
+                    if r.row.clicked() || row_menu(&r.more, &["Lihat link download"]).is_some() {
                         pick = Some(b.clone());
                     }
                 }

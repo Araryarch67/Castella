@@ -5,8 +5,9 @@ use castella::*;
 use eframe::egui::{self, RichText, Ui, load::SizedTexture, vec2};
 
 use super::comic::chapter_row;
-use super::{Standalone, error, hint, take};
+use super::{Standalone, error, hint, save_button, save_menu, take};
 use crate::api::{self, Novel, NovelDetail, NovelText, Slot};
+use crate::history::{self, Kind};
 
 /// Widest a reading column gets: long lines are hard to follow.
 const READ_W: f32 = 720.0;
@@ -38,7 +39,29 @@ impl Reading {
     }
 }
 
+impl Opened {
+    /// Start reading `slug`, noting it in the history.
+    fn read(&mut self, ctx: &egui::Context, slug: String) {
+        let chapters = self.data.as_ref().and_then(|d| d.as_ref().ok()).map(|d| d.chapters.as_slice()).unwrap_or_default();
+        let name = chapters.iter().find(|c| c.slug == slug).map_or("Chapter", |c| c.title.as_str());
+        history::record(Kind::Novel, &self.novel.slug, &self.novel.title, &self.novel.poster, name, &slug);
+        self.reading = Some(Reading::open(ctx, slug));
+    }
+}
+
 impl NovelPage {
+    /// Straight to one novel's page (from the history), with the list behind it.
+    pub fn open_novel(ctx: &egui::Context, novel: Novel) -> Self {
+        let mut p = Self::open(ctx);
+        p.pick(ctx, novel);
+        p
+    }
+
+    fn pick(&mut self, ctx: &egui::Context, n: Novel) {
+        let slug = n.slug.clone();
+        self.opened = Some(Opened { novel: n, job: Some(api::spawn(ctx, move || api::fetch_novel(&slug))), data: None, reading: None });
+    }
+
     pub fn open(ctx: &egui::Context) -> Self {
         let mut p = Self { query: String::new(), list_job: None, list: None, opened: None };
         p.load(ctx);
@@ -112,15 +135,16 @@ impl NovelPage {
             Some(Ok(list)) if list.is_empty() => hint(ui, "Tidak ada novel yang cocok."),
             Some(Ok(list)) => {
                 for n in list {
-                    if list_item(ui, None, art(&n.poster), &n.title, &api::chapter_name(&n.latest_chapter)).row.clicked() {
+                    let r = list_item(ui, None, art(&n.poster), &n.title, &api::chapter_name(&n.latest_chapter));
+                    if r.row.clicked() {
                         pick = Some(n.clone());
                     }
+                    save_menu(&r.more, Kind::Novel, &n.slug, &n.title, &n.poster);
                 }
             }
         }
         if let Some(n) = pick {
-            let slug = n.slug.clone();
-            self.opened = Some(Opened { novel: n, job: Some(api::spawn(&ctx, move || api::fetch_novel(&slug))), data: None, reading: None });
+            self.pick(&ctx, n);
         }
     }
 
@@ -161,12 +185,13 @@ impl NovelPage {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let w = ui.available_width() - 12.0;
-            if ui.add_enabled_ui(first.is_some(), |ui| icon_label_button(ui, ButtonKind::Filled, Icon::Library, "Mulai baca", vec2(w * 0.5, 52.0))).inner.clicked() {
+            if ui.add_enabled_ui(first.is_some(), |ui| icon_label_button(ui, ButtonKind::Filled, Icon::Library, "Mulai baca", vec2(w * 0.45, 52.0))).inner.clicked() {
                 read = first.map(|c| c.slug.clone());
             }
             if ui.add_enabled_ui(latest.is_some(), |ui| button(ui, ButtonKind::Tonal, "Terbaru")).inner.clicked() {
                 read = latest.map(|c| c.slug.clone());
             }
+            save_button(ui, Kind::Novel, &o.novel.slug, &o.novel.title, &o.novel.poster, vec2(ui.available_width(), 52.0));
         });
         if !d.synopsis.trim().is_empty() {
             panel(ui, |ui| {
@@ -181,13 +206,13 @@ impl NovelPage {
             }
         }
         if let Some(slug) = read {
-            o.reading = Some(Reading::open(&ctx, slug));
+            o.read(&ctx, slug);
         }
     }
 
     fn reader(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let Some(r) = self.opened.as_mut().and_then(|o| o.reading.as_mut()) else { return };
+        let Some(r) = self.opened.as_ref().and_then(|o| o.reading.as_ref()) else { return };
         let s = M3Theme::scheme(ui);
         let width = ui.available_width().min(READ_W);
         let mut go = None;
@@ -217,8 +242,8 @@ impl NovelPage {
                 });
             });
         });
-        if let Some(slug) = go {
-            *r = Reading::open(&ctx, slug);
+        if let (Some(slug), Some(o)) = (go, &mut self.opened) {
+            o.read(&ctx, slug);
         }
     }
 }

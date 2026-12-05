@@ -92,8 +92,14 @@ fn row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, chevron: bool) -> egui::
     }
     let p = ui.painter();
     paint_icon(p, egui::Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(22.0)), icon, c(s.on_surface_variant));
-    p.text(pos2(rect.left() + 56.0, rect.center().y - 1.0), Align2::LEFT_BOTTOM, title, type_style("titleMedium").resolve(ui.style()), c(s.on_surface));
-    p.text(pos2(rect.left() + 56.0, rect.center().y + 1.0), Align2::LEFT_TOP, sub, type_style("bodyMedium").resolve(ui.style()), c(s.on_surface_variant));
+    // Long endpoints and provider names are cut with an ellipsis instead of running past the card.
+    let max_w = rect.width() - 56.0 - if chevron { 44.0 } else { 12.0 };
+    let line = |text: &str, role: &str, color| {
+        egui::WidgetText::from(RichText::new(text).text_style(type_style(role)).color(color)).into_galley(ui, Some(egui::TextWrapMode::Truncate), max_w, type_style(role))
+    };
+    let (t, d) = (line(title, "titleMedium", c(s.on_surface)), line(sub, "bodyMedium", c(s.on_surface_variant)));
+    p.galley(pos2(rect.left() + 56.0, rect.center().y - 1.0 - t.size().y), t, c(s.on_surface));
+    p.galley(pos2(rect.left() + 56.0, rect.center().y + 1.0), d, c(s.on_surface_variant));
     if chevron {
         paint_icon(p, egui::Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(18.0)), Icon::ChevronRight, c(s.on_surface_variant));
     }
@@ -143,6 +149,10 @@ fn providers(ui: &mut Ui) -> Option<Pick> {
 fn about(ui: &mut Ui) {
     panel(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
+        if let Some(logo) = crate::system::logo(ui.ctx()) {
+            ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(96.0)).corner_radius(20));
+            ui.add_space(12.0);
+        }
         ui.label(RichText::new("Castella").text_style(type_style("bodyLarge")).color(ui.visuals().weak_text_color()));
         ui.label(RichText::new(env!("CARGO_PKG_VERSION")).font(FontId::new(52.0, weight_family(BOLD))));
         ui.add_space(8.0);

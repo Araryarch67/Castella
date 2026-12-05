@@ -6,6 +6,7 @@ use castella::*;
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use crate::api::{self, Chapter, ChapterRef, Images, Slot};
+use crate::history::{self, Kind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -15,6 +16,9 @@ pub enum Mode {
 
 pub struct Reader {
     pub manga: String,
+    /// Comic slug and cover, for the read history.
+    comic_id: String,
+    poster: String,
     /// The manga's chapters, newest first.
     chapters: Vec<ChapterRef>,
     pub slug: String,
@@ -35,8 +39,22 @@ pub enum Action {
 }
 
 impl Reader {
-    pub fn open(ctx: &egui::Context, manga: String, chapters: Vec<ChapterRef>, slug: String) -> Self {
-        let mut r = Self { manga, chapters, slug: String::new(), job: None, data: None, error: None, bars: true, mode: Mode::Scroll, page: 0, progress: 0.0, warmed: false };
+    pub fn open(ctx: &egui::Context, manga: String, comic_id: String, poster: String, chapters: Vec<ChapterRef>, slug: String) -> Self {
+        let mut r = Self {
+            manga,
+            comic_id,
+            poster,
+            chapters,
+            slug: String::new(),
+            job: None,
+            data: None,
+            error: None,
+            bars: true,
+            mode: Mode::Scroll,
+            page: 0,
+            progress: 0.0,
+            warmed: false,
+        };
         r.load(ctx, None, slug);
         r
     }
@@ -52,6 +70,7 @@ impl Reader {
         self.warmed = false;
         self.bars = true;
         self.slug = slug.clone();
+        history::record(Kind::Manga, &self.comic_id, &self.manga, &self.poster, &self.label(), &slug);
         self.job = Some(api::spawn(ctx, move || api::fetch_chapter(&slug)));
     }
 

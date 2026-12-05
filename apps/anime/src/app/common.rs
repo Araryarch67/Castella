@@ -40,16 +40,14 @@ pub(crate) fn carousel(ui: &mut Ui, id: &str, side: f32, add: impl FnOnce(&mut U
         });
 }
 
-/// Chips inside a slightly lighter pill container, like the reference library filters.
-pub(crate) fn chip_group(ui: &mut Ui, labels: &[&str], first: usize, selected: &mut usize) {
-    egui::Frame::new().fill(castella::theme::c(M3Theme::scheme(ui).surface_container_low)).corner_radius(shape::FULL).inner_margin(Margin::same(4)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (k, label) in labels.iter().enumerate() {
-                if pill_chip(ui, *selected == first + k, label).clicked() {
-                    *selected = first + k;
-                }
-            }
-        });
-    });
+/// Back button floating over the top-left of the page, for the phone layout (no title bar).
+pub(crate) fn floating_back(ctx: &egui::Context) -> bool {
+    egui::Area::new(egui::Id::unique("floating-back"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(8.0, 8.0))
+        .show(ctx, |ui| {
+            let s = M3Theme::scheme(ui);
+            standard_icon_button(ui, Icon::ArrowBack, 48.0, theme::c(s.on_surface)).on_hover_text("Kembali").clicked()
+        })
+        .inner
 }

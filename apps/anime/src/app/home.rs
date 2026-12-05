@@ -68,9 +68,11 @@ impl App {
             for (i, a) in completed.iter().take(5).enumerate() {
                 let art = self.art(&ctx, &a.poster);
                 let sub = format!("Skor {} - {} episode", a.score.as_deref().unwrap_or("-"), a.episodes.unwrap_or(0.0));
-                if list_item(ui, Some(i + 1), art, &a.title, &sub).row.clicked() {
+                let r = list_item(ui, Some(i + 1), art, &a.title, &sub);
+                if r.row.clicked() {
                     open = Some(a.clone());
                 }
+                pages::save_menu(&r.more, Kind::Anime, &a.anime_id, &a.title, &a.poster);
             }
         });
 

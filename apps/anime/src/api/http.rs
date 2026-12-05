@@ -26,15 +26,31 @@ pub(crate) fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     let body = match hit {
         Some(b) => b,
         None => {
-            let b: Arc<str> =
-                agent().get(format!("{BASE}{path}")).call().map_err(|e| format!("{path}: {e}"))?.body_mut().read_to_string().map_err(|e| format!("{path}: {e}"))?.into();
+            let fail = |e: ureq::Error| friendly(path, e);
+            let b: Arc<str> = agent().get(format!("{BASE}{path}")).call().map_err(fail)?.body_mut().read_to_string().map_err(fail)?.into();
             if let Ok(mut c) = CACHE.lock() {
                 c.insert(path.to_owned(), (Instant::now(), b.clone()));
             }
             b
         }
     };
-    serde_json::from_str(&body).map_err(|e| format!("{path}: {e}"))
+    serde_json::from_str(&body).map_err(|e| {
+        eprintln!("{path}: {e}");
+        "Data dari sumber tidak bisa dibaca. Coba lagi nanti, atau ganti provider di Pengaturan.".to_owned()
+    })
+}
+
+/// A message for people, not developers; the technical cause goes to stderr.
+fn friendly(path: &str, e: ureq::Error) -> String {
+    eprintln!("{path}: {e}");
+    match e {
+        ureq::Error::StatusCode(404) => "Konten ini tidak ditemukan di sumbernya.",
+        ureq::Error::StatusCode(500..) => "Server sumber sedang bermasalah. Coba lagi sebentar lagi, atau ganti provider di Pengaturan.",
+        ureq::Error::StatusCode(_) => "Sumber menolak permintaan ini. Coba lagi nanti.",
+        ureq::Error::Timeout(_) => "Server terlalu lama merespons. Coba lagi.",
+        _ => "Tidak bisa terhubung ke server. Periksa koneksi internet lalu coba lagi.",
+    }
+    .to_owned()
 }
 
 /// Result of a background job, filled in by the worker thread.

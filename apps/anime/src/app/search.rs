@@ -50,11 +50,20 @@ impl App {
         let ctx = ui.ctx().clone();
         self.poll_more();
         if let Some(done) = self.search_job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) {
+            // A genre the provider lists but has no anime for is dropped from the chips. Errors
+            // are often a passing 502, so those keep the genre and offer a retry instead.
+            if let Some(id) = self.genre_open.take()
+                && done.as_ref().is_ok_and(Vec::is_empty)
+            {
+                self.genres.retain(|g| g.genre_id != id);
+            }
             self.results = Some(done);
             self.search_job = None;
         }
-        if let Some(Ok(g)) = self.genres_job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) {
-            self.genres = g;
+        match self.genres_job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) {
+            Some(Ok(g)) => self.genres = g,
+            Some(Err(e)) => self.genres_error = Some(e),
+            None => {}
         }
         if self.genres.is_empty() && self.genres_job.is_none() {
             self.genres_job = Some(api::spawn(&ctx, api::fetch_genres));
@@ -62,7 +71,9 @@ impl App {
         let mut open: Option<Anime> = None;
         padded(ui, SIDE, |ui| {
             ui.add_space(56.0);
-            page_header(ui, "Cari");
+            if page_header(ui, "Cari").clicked() {
+                self.tab = SETTINGS_TAB;
+            }
             ui.add_space(12.0);
             let before = self.query.clone();
             let field = search_field(ui, &mut self.query, "Cari judul anime...");
@@ -117,7 +128,14 @@ impl App {
                 skeleton_rows(ui, 8);
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).text_style(type_style("bodyMedium")).color(ui.visuals().error_fg_color));
+                ui.add_space(12.0);
+                ui.label(RichText::new(e).text_style(type_style("bodyLarge")).color(weak));
+                if button(ui, ButtonKind::Tonal, "Coba lagi").clicked()
+                    && let Some(load) = self.pager.clone()
+                {
+                    self.results = None;
+                    self.search_job = Some(api::spawn(&ctx, move || load(1)));
+                }
             }
             Some(Ok(list)) if list.is_empty() => {
                 ui.add_space(12.0);
@@ -139,9 +157,12 @@ impl App {
                     if let Some(n) = a.episodes {
                         sub.push(format!("{n} episode"));
                     }
-                    if list_item(ui, None, art, &clean_title(&a.title), &sub.join(" - ")).row.clicked() {
+                    let title = clean_title(&a.title);
+                    let r = list_item(ui, None, art, &title, &sub.join(" - "));
+                    if r.row.clicked() {
                         open = Some(a.clone());
                     }
+                    pages::save_menu(&r.more, Kind::Anime, &a.anime_id, &title, &a.poster);
                 }
                 // Infinite scroll: the tail row asks for the next page once it scrolls into view.
                 if !self.exhausted {
@@ -160,6 +181,17 @@ impl App {
     /// Genre tiles plus every genre as chips.
     pub(crate) fn browse_view(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if let Some(e) = &self.genres_error {
+            ui.label(RichText::new(e).text_style(type_style("bodyMedium")).color(ui.visuals().weak_text_color()));
+            if button(ui, ButtonKind::Tonal, "Coba lagi").clicked() {
+                self.genres_error = None;
+                self.genres_job = None;
+            }
+            return;
+        }
+        if self.genres.is_empty() {
+            return skeleton_rows(ui, 3);
+        }
         ui.label(RichText::new("Genre populer").text_style(type_style("titleLarge")));
         ui.add_space(4.0);
         let gap = 12.0;
@@ -175,6 +207,8 @@ impl App {
             ("Slice of Life", "slice-of-life", 0x6B4C3B),
             ("Olahraga", "sports", 0x5A5A5A),
         ];
+        // Only tiles this provider actually has (its genre list), so none leads to an error.
+        let genres: Vec<_> = genres.into_iter().filter(|(_, id, _)| self.genres.iter().any(|g| g.genre_id == *id)).collect();
         let mut pick: Option<(String, String)> = None;
         for (row, pair) in genres.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
@@ -206,6 +240,7 @@ impl App {
         if let Some((name, id)) = pick {
             self.query.clear();
             self.searched.clear();
+            self.genre_open = Some(id.clone());
             self.run_search(&ctx, format!("Genre {name}"), move |page| api::genre_anime(&id, page));
         }
     }

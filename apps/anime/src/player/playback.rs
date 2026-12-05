@@ -23,7 +23,11 @@ pub(crate) fn command(program: &str) -> Command {
 
 /// Input options for HTTP sources: a browser user agent (some CDNs refuse ffmpeg's) and
 /// reconnects, so a dropped connection resumes instead of ending playback.
-pub(crate) const HTTP_IN: [&str; 8] = ["-user_agent", "Mozilla/5.0", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"];
+/// ffmpeg rejects them for local files ("Option user_agent not found").
+fn input_opts(url: &str) -> &'static [&'static str] {
+    const HTTP_IN: [&str; 8] = ["-user_agent", "Mozilla/5.0", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"];
+    if url.starts_with("http") { &HTTP_IN } else { &[] }
+}
 
 pub(crate) fn ffmpeg_installed() -> bool {
     command("ffprobe").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
@@ -116,7 +120,7 @@ impl Playback {
         let scale = format!("fps=24000/1001,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2");
         let video = command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error"])
-            .args(HTTP_IN)
+            .args(input_opts(&self.url))
             .args(["-ss", &ss, "-i", &self.url, "-an", "-vf", &scale, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -179,7 +183,7 @@ impl Playback {
     pub(crate) fn spawn_audio(&self, at: f32) -> Vec<Child> {
         let decoder = command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error"])
-            .args(HTTP_IN)
+            .args(input_opts(&self.url))
             .args(["-ss", &format!("{at:.2}"), "-i", &self.url, "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

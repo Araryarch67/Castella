@@ -3,13 +3,45 @@ name = "castella-anime"
 version = "0.1.0"
 edition = "2024"
 publish = false
+description = "Native anime, manga and novel client built on the Castella Material 3 design system"
+license = "MIT"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 castella = { path = "../.." }
-eframe = "0.38"
+# Defaults minus accesskit, which eframe only allows on Android with GameActivity; desktop adds it back below.
+eframe = { version = "0.38", default-features = false, features = ["clipboard", "default_fonts", "links", "system_fonts", "wgpu", "wayland", "x11"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
 
 
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit"] }
+# Native folder picker for importing local videos.
+rfd = "0.18"
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["android-native-activity"] }
+egui-winit = { version = "0.38", default-features = false }
+
+[package.metadata.android]
+package = "id.castella.anime"
+apk_name = "castella"
+build_targets = ["aarch64-linux-android"]
+resources = "android/res"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "Castella"
+icon = "@mipmap/ic_launcher"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"

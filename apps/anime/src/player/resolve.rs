@@ -11,13 +11,26 @@ pub(crate) struct Resolved {
     pub(crate) server: String,
 }
 
+#[cfg(not(target_os = "android"))]
+const NO_FFMPEG: &str = "Pemutar butuh ffmpeg. Pasang ffmpeg (winget install ffmpeg) lalu coba lagi.";
+// shortcut: playback runs ffmpeg/ffplay as processes, which Android lacks; needs a native decoder to work there.
+#[cfg(target_os = "android")]
+const NO_FFMPEG: &str = "Pemutar video belum tersedia di Android. Manga, novel dan batch download tetap bisa dipakai.";
+
 pub(crate) fn resolve(id: String, known: Option<EpisodeDetail>, quality: Option<usize>, server: Option<usize>) -> Result<Resolved, String> {
+    if let Some(episode) = crate::local::episode(&id) {
+        if !ffmpeg_installed() {
+            return Err(NO_FFMPEG.to_owned());
+        }
+        let duration = probe_duration(&id).ok_or("File video ini tidak bisa dibaca.")?;
+        return Ok(Resolved { episode, url: id, embed: String::new(), duration, server: "File lokal".to_owned() });
+    }
     let episode = match known {
         Some(e) => e,
         None => api::fetch_episode(&id)?,
     };
     if !ffmpeg_installed() {
-        return Err("Pemutar butuh ffmpeg. Pasang ffmpeg (winget install ffmpeg) lalu coba lagi.".to_owned());
+        return Err(NO_FFMPEG.to_owned());
     }
     let (url, embed, label, duration) = stream(&id, &episode, quality, server)?;
     // Resolve the next episode in the background, so autonext / "next" starts without the server search.

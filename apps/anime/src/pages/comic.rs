@@ -137,7 +137,7 @@ impl ComicPage {
             if read.clicked() {
                 action = Some(Action::Read(first.clone().unwrap_or_default()));
             }
-            icon_label_button(ui, ButtonKind::Tonal, Icon::Add, "Simpan", vec2(w * 0.38, 52.0));
+            super::save_button(ui, crate::history::Kind::Manga, &self.slug, &d.title, &self.comic.image, vec2(w * 0.38, 52.0));
         });
 
         if !d.synopsis_full.is_empty() {

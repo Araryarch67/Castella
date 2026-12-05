@@ -153,7 +153,7 @@ impl Detail {
             if watch.clicked() {
                 action = Some(Action::Play(first.clone().unwrap_or_default()));
             }
-            icon_label_button(ui, ButtonKind::Tonal, Icon::Add, "Simpan", vec2(w * 0.38, 52.0));
+            super::save_button(ui, crate::history::Kind::Anime, &self.anime.anime_id, &d.title, &self.anime.poster, vec2(w * 0.38, 52.0));
         });
 
         ui.add_space(12.0);

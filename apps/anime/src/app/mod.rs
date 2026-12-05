@@ -14,7 +14,8 @@ mod settings_tab;
 mod tests;
 mod transition;
 
-use crate::{Standalone, api, batch, comic, detail, layout, novel, player, presence, reader, settings, titlebar};
+use crate::history::Kind;
+use crate::{Standalone, api, batch, comic, detail, layout, novel, pages, player, presence, reader, settings, titlebar};
 use common::*;
 use navigation::{BATCH_TAB, SETTINGS_TAB, TABS};
 
@@ -51,14 +52,23 @@ pub(crate) struct App {
     results_title: String,
     /// Loads further pages of the current results; `page` is the last one requested.
     pager: Option<Pager>,
+    /// Genre whose first page is loading, to drop it if the provider cannot serve it.
+    genre_open: Option<String>,
     page: u32,
     more_job: Option<Slot<Vec<Anime>>>,
     exhausted: bool,
     genres_job: Option<Slot<Vec<Genre>>>,
     genres: Vec<Genre>,
+    /// The genre list failed to load; shown with a retry instead of refetching every frame.
+    genres_error: Option<String>,
     library_query: String,
-    chip: usize,
-    promo_open: bool,
+    /// Pustaka section: 0 history, 1 saved, 2 local videos.
+    library_view: usize,
+    /// Imported local video folders (Pustaka).
+    shelves: Vec<crate::local::Shelf>,
+    import_path: String,
+    /// The native folder dialog is open.
+    folder_job: Option<Slot<std::path::PathBuf>>,
     detail: Option<detail::Detail>,
     comic: Option<comic::ComicPage>,
     /// Batch downloads or novels: full pages with their own back stack.
@@ -109,14 +119,18 @@ impl App {
             results: None,
             results_title: String::new(),
             pager: None,
+            genre_open: None,
             page: 1,
             more_job: None,
             exhausted: false,
             genres_job: None,
             genres: Vec::new(),
+            genres_error: None,
             library_query: String::new(),
-            chip: 0,
-            promo_open: true,
+            library_view: 0,
+            shelves: crate::local::load(),
+            import_path: String::new(),
+            folder_job: None,
             detail: None,
             comic: None,
             standalone: None,
@@ -187,6 +201,7 @@ impl eframe::App for App {
             ui.ctx().request_discard("page changed");
         }
         // Custom window chrome, hidden while the player is fullscreen.
+        let narrow = !layout::expanded(ui.available_width());
         if !self.player.as_ref().is_some_and(|p| self.player_open && p.is_fullscreen()) {
             let settings_sub = self.settings_sub.filter(|_| self.tab == SETTINGS_TAB);
             let can_back = self.player_open
@@ -211,7 +226,14 @@ impl eframe::App for App {
             } else {
                 TABS[self.tab.min(SETTINGS_TAB)].1
             };
-            if titlebar::show(ui, page, can_back) {
+            // The phone layout has no title bar, like a real phone app. Pages without their own
+            // back button (batch, novel, settings sections) get a floating one instead.
+            let own_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some();
+            if narrow {
+                if can_back && !own_back && floating_back(ui.ctx()) {
+                    self.go_back(ui.ctx());
+                }
+            } else if titlebar::show(ui, page, can_back) {
                 self.go_back(ui.ctx());
             }
             titlebar::resize_edges(ui.ctx());
