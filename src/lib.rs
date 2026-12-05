@@ -62,15 +62,48 @@ mod tests {
         let mut playing = false;
         let mut card_rect = egui::Rect::NOTHING;
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            hero(ui, None, "Lanjutkan", "Judul", "Tonton", 300.0);
+            hero(ui, None, "Lanjutkan", "Judul", "Tonton", 24.0);
             section_header(ui, "Judul bagian", Some("Overline"));
             card_rect = media_card(ui, None, "Judul yang sangat panjang sekali", "Sub", egui::vec2(128.0, 192.0)).rect;
             card_progress(ui, card_rect, 1.5);
             list_item(ui, Some(1), None, "Judul", "Sub");
-            mini_player(ui, None, "Judul", "Sub", &mut playing);
+            mini_player(ui, None, "Judul", "Sub", &mut playing, Some(0.3));
             floating_nav_bar(ui, &mut tab, &[Icon::Home, Icon::Search]);
         });
         out.textures_delta.clear(); // no renderer in tests
         assert_eq!(card_rect.size(), egui::vec2(128.0, 192.0));
+    }
+
+    #[test]
+    fn overlay_buttons_do_not_break_stacking() {
+        let ctx = egui::Context::default();
+        M3Theme::from_seed(0x8C4A60).apply(&ctx);
+        let mut text = String::new();
+        let (mut rows, mut field, mut after) = (Vec::new(), egui::Rect::NOTHING, egui::Rect::NOTHING);
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for _ in 0..3 {
+                rows.push(list_item(ui, Some(1), None, "Judul", "Sub").row.rect);
+            }
+            let top = ui.cursor().min.y;
+            search_field(ui, &mut text, "Cari");
+            field = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, ui.cursor().min.y));
+            after = ui.label("next").rect;
+        });
+        out.textures_delta.clear();
+        for w in rows.windows(2) {
+            assert_eq!(w[1].top(), w[0].bottom(), "list rows must stack without overlap");
+        }
+        assert_eq!(field.height(), 56.0);
+        assert!(after.top() >= field.bottom());
+    }
+
+    #[test]
+    fn cover_uv_crops_without_stretching() {
+        let uv = cover_uv(egui::vec2(200.0, 300.0), egui::vec2(100.0, 100.0)); // portrait into square
+        assert!((uv.width() - 1.0).abs() < 1e-4 && (uv.height() - 2.0 / 3.0).abs() < 1e-4);
+        let uv = cover_uv(egui::vec2(400.0, 200.0), egui::vec2(100.0, 100.0)); // landscape into square
+        assert!((uv.width() - 0.5).abs() < 1e-4 && (uv.height() - 1.0).abs() < 1e-4);
+        assert_eq!(uv.center(), egui::pos2(0.5, 0.5));
     }
 }
