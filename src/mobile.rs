@@ -489,39 +489,51 @@ pub fn bottom_sheet(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut Ui)) ->
         }
     });
     let width = screen.width().min(640.0);
-    // Dragging the handle pulls the sheet down; let go past a threshold (or flick) to dismiss.
+    // Dragging the sheet pulls it down; let go past a threshold (or flick) to dismiss.
     let key = egui::Id::unique((id, "sheet-drag"));
     let mut drag: f32 = ctx.data(|d| d.get_temp(key)).unwrap_or(0.0);
     let held = ctx.data(|d| d.get_temp::<bool>(key.with("held"))).unwrap_or(false);
     let shown = if held { drag } else { ctx.animate_value_with_time(key.with("anim"), drag, 0.15) };
     egui::Area::new(egui::Id::unique((id, "sheet"))).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, shown)).show(ctx, |ui| {
         let s = M3Theme::scheme(ui);
-        egui::Frame::new()
-            .fill(c(s.surface_container_low))
-            .corner_radius(CornerRadius { nw: 28, ne: 28, sw: 0, se: 0 })
-            .inner_margin(Margin { left: 0, right: 0, top: 0, bottom: 24 })
-            .show(ui, |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let (r, handle) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::drag());
-                let grip = if handle.hovered() || handle.dragged() { 0.7 } else { 0.4 };
-                ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::new(32.0, 4.0)), shape::FULL, c(s.on_surface_variant).gamma_multiply(grip));
-                if handle.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    drag = (drag + handle.drag_delta().y).max(0.0);
-                } else if handle.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                }
-                if handle.drag_stopped() {
-                    let flick = ui.ctx().input(|i| i.pointer.velocity().y) > 800.0;
-                    if drag > 96.0 || flick {
-                        open = false;
-                    }
-                    drag = 0.0;
-                }
-                ui.ctx().data_mut(|d| d.insert_temp(key.with("held"), handle.dragged()));
-                add(ui);
+        // The whole sheet senses drags (rows on top still take clicks), so it can be pulled down
+        // from anywhere, not only the handle; it also keeps the window's resize edge underneath
+        // from catching the pointer.
+        let body = ui
+            .scope_builder(egui::UiBuilder::new().sense(Sense::drag()), |ui| {
+                egui::Frame::new()
+                    .fill(c(s.surface_container_low))
+                    .corner_radius(CornerRadius { nw: 28, ne: 28, sw: 0, se: 0 })
+                    .inner_margin(Margin { left: 0, right: 0, top: 0, bottom: 24 })
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let (r, handle) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::drag());
+                        let grip = if handle.hovered() || handle.dragged() || held { 0.7 } else { 0.4 };
+                        ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::new(32.0, 4.0)), shape::FULL, c(s.on_surface_variant).gamma_multiply(grip));
+                        if handle.hovered() && !held {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                        }
+                        add(ui);
+                        handle
+                    })
+                    .inner
             });
+        let handle = body.inner;
+        let body = body.response;
+        let dragging = handle.dragged() || body.dragged();
+        if dragging {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            drag = (drag + handle.drag_delta().y + body.drag_delta().y).max(0.0);
+        }
+        if handle.drag_stopped() || body.drag_stopped() {
+            let flick = ui.ctx().input(|i| i.pointer.velocity().y) > 800.0;
+            if drag > 96.0 || flick {
+                open = false;
+            }
+            drag = 0.0;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(key.with("held"), dragging));
     });
     // Start from rest next time the sheet opens.
     ctx.data_mut(|d| d.insert_temp(key, if open { drag } else { 0.0 }));
@@ -676,4 +688,65 @@ pub fn navigation_rail(ui: &mut Ui, selected: usize, items: &[(Icon, &str)], pin
         }
     }
     tapped
+}
+
+/// Skeleton placeholder for content still loading: a muted block with a soft light band
+/// sweeping across. The band runs in screen space, so neighbouring blocks shimmer together.
+pub fn paint_skeleton(ui: &Ui, rect: Rect, radius: impl Into<CornerRadius>) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let s = M3Theme::scheme(ui);
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, radius, c(s.surface_container_high));
+    let screen = ui.ctx().content_rect();
+    let band = 260.0;
+    let t = (ui.input(|i| i.time) / 1.4).fract() as f32;
+    let x = screen.left() - band + t * (screen.width() + 2.0 * band);
+    let hi = c(s.on_surface).gamma_multiply(0.07);
+    let mut mesh = egui::Mesh::default();
+    for (dx, col) in [(0.0, Color32::TRANSPARENT), (band / 2.0, hi), (band, Color32::TRANSPARENT)] {
+        mesh.colored_vertex(egui::pos2(x + dx, rect.top()), col);
+        mesh.colored_vertex(egui::pos2(x + dx, rect.bottom()), col);
+    }
+    for i in [0u32, 2] {
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 2, i + 3);
+    }
+    p.add(mesh);
+    ui.ctx().request_repaint();
+}
+
+/// `n` skeleton rows shaped like `list_item`: 64dp art and two text lines.
+pub fn skeleton_rows(ui: &mut Ui, n: usize) {
+    for i in 0..n {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::hover());
+        paint_skeleton(ui, Rect::from_min_size(egui::pos2(rect.left(), rect.top() + 8.0), Vec2::splat(64.0)), shape::MEDIUM);
+        let x = rect.left() + 80.0;
+        let w = (rect.width() - 80.0).max(0.0);
+        // Vary the title length so the rows do not read as one repeated block.
+        let title_w = w * [0.55, 0.4, 0.65, 0.48][i % 4];
+        paint_skeleton(ui, Rect::from_min_size(egui::pos2(x, rect.center().y - 14.0), Vec2::new(title_w, 12.0)), 6);
+        paint_skeleton(ui, Rect::from_min_size(egui::pos2(x, rect.center().y + 6.0), Vec2::new(w * 0.3, 10.0)), 5);
+    }
+}
+
+/// `n` skeleton lines of body text, the last one shorter, filling the available width.
+pub fn skeleton_lines(ui: &mut Ui, n: usize) {
+    for i in 0..n {
+        let w = ui.available_width() * if i + 1 == n { 0.6 } else { 1.0 };
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
+        paint_skeleton(ui, Rect::from_min_size(rect.min + Vec2::new(0.0, 3.0), Vec2::new(w, 12.0)), 6);
+    }
+}
+
+/// Skeleton shaped like `media_card`: art plus a title and subtitle line.
+pub fn skeleton_card(ui: &mut Ui, art_size: Vec2) {
+    ui.vertical(|ui| {
+        ui.set_width(art_size.x);
+        let (rect, _) = ui.allocate_exact_size(art_size + Vec2::new(0.0, 44.0), Sense::hover());
+        paint_skeleton(ui, Rect::from_min_size(rect.min, art_size), shape::LARGE_INCREASED);
+        paint_skeleton(ui, Rect::from_min_size(rect.min + Vec2::new(0.0, art_size.y + 10.0), Vec2::new(art_size.x * 0.8, 12.0)), 6);
+        paint_skeleton(ui, Rect::from_min_size(rect.min + Vec2::new(0.0, art_size.y + 30.0), Vec2::new(art_size.x * 0.5, 10.0)), 5);
+    });
 }

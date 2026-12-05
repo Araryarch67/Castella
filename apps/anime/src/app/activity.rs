@@ -16,7 +16,15 @@ impl App {
             return Some(match p.playback.as_ref().filter(|pb| pb.duration > 0.0) {
                 Some(pb) if pb.is_playing() => {
                     let start = unix_now() - pb.position() as i64;
-                    Activity { kind: Kind::Watching, details: p.anime.clone(), state: ep, start: Some(start), end: Some(start + pb.duration as i64), image, image_text: Some(p.anime.clone()) }
+                    Activity {
+                        kind: Kind::Watching,
+                        details: p.anime.clone(),
+                        state: ep,
+                        start: Some(start),
+                        end: Some(start + pb.duration as i64),
+                        image,
+                        image_text: Some(p.anime.clone()),
+                    }
                 }
                 _ => Activity { kind: Kind::Watching, details: p.anime.clone(), state: format!("{ep} - dijeda"), start: None, end: None, image, image_text: Some(p.anime.clone()) },
             });

@@ -78,7 +78,9 @@ impl Detail {
                         }
                     }
                     None => {
-                        loading_indicator(ui, 48.0, false);
+                        skeleton_lines(ui, 4);
+                        ui.add_space(12.0);
+                        skeleton_rows(ui, 6);
                     }
                 }
                 return;

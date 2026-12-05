@@ -26,25 +26,29 @@ impl EpisodeFilter {
         search_field(ui, &mut self.query, "Cari nomor episode");
         let highest = episodes.iter().filter_map(|e| e.eps).fold(0.0f64, f64::max);
         let blocks = (highest / BLOCK).ceil().max(1.0) as usize;
-        egui::ScrollArea::horizontal().id_salt((id, "blocks")).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).scroll_source(egui::scroll_area::ScrollSource::ALL).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-                if pill_chip(ui, self.block.is_none(), "Semua").clicked() {
-                    self.block = None;
-                }
-                for b in 0..blocks {
-                    // Skip ranges the source has no episodes in.
-                    let has = episodes.iter().any(|e| e.eps.is_some_and(|n| in_block(n, b)));
-                    if !has {
-                        continue;
+        egui::ScrollArea::horizontal()
+            .id_salt((id, "blocks"))
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .scroll_source(egui::scroll_area::ScrollSource::ALL)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+                    if pill_chip(ui, self.block.is_none(), "Semua").clicked() {
+                        self.block = None;
                     }
-                    let label = format!("{}-{}", b * 100 + 1, (b + 1) * 100);
-                    if pill_chip(ui, self.block == Some(b), &label).clicked() {
-                        self.block = if self.block == Some(b) { None } else { Some(b) };
+                    for b in 0..blocks {
+                        // Skip ranges the source has no episodes in.
+                        let has = episodes.iter().any(|e| e.eps.is_some_and(|n| in_block(n, b)));
+                        if !has {
+                            continue;
+                        }
+                        let label = format!("{}-{}", b * 100 + 1, (b + 1) * 100);
+                        if pill_chip(ui, self.block == Some(b), &label).clicked() {
+                            self.block = if self.block == Some(b) { None } else { Some(b) };
+                        }
                     }
-                }
+                });
             });
-        });
     }
 
     pub fn active(&self) -> bool {

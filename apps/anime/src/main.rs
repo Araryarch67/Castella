@@ -13,7 +13,7 @@ mod player;
 mod system;
 
 // Short paths (`crate::detail`, ...) for the page and system modules.
-use pages::{comic, detail, reader, settings};
+use pages::{Standalone, batch, comic, detail, novel, reader, settings};
 use system::{presence, titlebar};
 
 use app::App;
@@ -21,6 +21,10 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     // Desktop app: open at a laptop-friendly desktop size (the phone layout is for narrow windows).
-    let options = eframe::NativeOptions { centered: true, viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([360.0, 480.0]).with_title("Castella").with_decorations(false), ..Default::default() };
+    let options = eframe::NativeOptions {
+        centered: true,
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([360.0, 480.0]).with_title("Castella").with_decorations(false),
+        ..Default::default()
+    };
     eframe::run_native("castella-anime", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

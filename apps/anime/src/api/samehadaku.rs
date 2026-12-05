@@ -49,12 +49,32 @@ pub(crate) fn home() -> Result<(Vec<Anime>, Vec<Anime>), String> {
     Ok((recent, list(&format!("{P}/completed?order=latest"))?))
 }
 
-pub(crate) fn search(q: &str) -> Result<Vec<Anime>, String> {
-    list(&format!("{P}/search?q={q}"))
+/// Samehadaku search returns one post per episode ("one-piece-episode-1180") and batch posts;
+/// fold episodes into their series and drop batches, which cannot be streamed.
+pub(crate) fn search(q: &str, page: u32) -> Result<Vec<Anime>, String> {
+    Ok(series_only(list(&format!("{P}/search?q={q}&page={page}"))?))
 }
 
-pub(crate) fn genre(id: &str) -> Result<Vec<Anime>, String> {
-    list(&format!("{P}/genres/{id}?page=1"))
+pub(crate) fn series_only(found: Vec<Anime>) -> Vec<Anime> {
+    let mut out: Vec<Anime> = Vec::new();
+    for mut a in found {
+        if a.anime_id.contains("-batch") {
+            continue;
+        }
+        if let Some((series, _)) = a.anime_id.split_once("-episode-") {
+            a.anime_id = series.to_owned();
+            a.title = a.title.split(" Episode ").next().unwrap_or(&a.title).to_owned();
+            a.status = None;
+        }
+        if !out.iter().any(|o| o.anime_id == a.anime_id) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+pub(crate) fn genre(id: &str, page: u32) -> Result<Vec<Anime>, String> {
+    list(&format!("{P}/genres/{id}?page={page}"))
 }
 
 pub(crate) fn genres() -> Result<Vec<Genre>, String> {
@@ -110,6 +130,25 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn anime(id: &str, title: &str) -> Anime {
+        Anime { title: title.into(), poster: String::new(), episodes: None, release_day: None, score: None, status: Some("2 Bulan yang lalu".into()), anime_id: id.into() }
+    }
+
+    #[test]
+    fn folds_episode_posts_into_series() {
+        let found = vec![
+            anime("one-piece-batch-part-2", "One Piece [BATCH] Part 2"),
+            anime("one-piece-episode-1180", "One Piece Episode 1180"),
+            anime("one-piece-episode-1179", "One Piece Episode 1179"),
+            anime("one-piece-film-red", "One Piece Film Red"),
+        ];
+        let out = series_only(found);
+        let ids: Vec<&str> = out.iter().map(|a| a.anime_id.as_str()).collect();
+        assert_eq!(ids, ["one-piece", "one-piece-film-red"]);
+        assert_eq!(out[0].title, "One Piece");
+        assert!(out[0].status.is_none());
+    }
+
     #[test]
     fn reads_loose_numbers_and_scores() {
         assert_eq!(number(&json!(1180)), Some(1180.0));
@@ -128,7 +167,8 @@ mod tests {
         set_anime_source(AnimeSource::Samehadaku);
         let home = fetch_home().unwrap();
         assert!(!home.ongoing.is_empty() && !home.completed.is_empty());
-        assert!(!search_anime("one piece").unwrap().is_empty());
+        assert!(!search_anime("one piece", 1).unwrap().is_empty());
+        assert!(!genre_anime("action", 2).unwrap().is_empty());
         assert!(!fetch_genres().unwrap().is_empty());
         let d = fetch_anime("one-piece").unwrap();
         assert!(d.episode_list.iter().any(|e| e.eps.is_some()));

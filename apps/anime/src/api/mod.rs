@@ -9,11 +9,15 @@ use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions, loa
 use serde::{Deserialize, de::DeserializeOwned};
 
 mod anime;
+mod bacakomik;
 mod comic;
 mod donghua;
 mod http;
 mod images;
+mod komikindo;
+mod kusonime;
 mod providers;
+mod sakuranovel;
 mod samehadaku;
 mod stream;
 
@@ -21,7 +25,9 @@ pub use anime::*;
 pub use comic::*;
 pub use http::*;
 pub use images::*;
+pub use kusonime::*;
 pub use providers::*;
+pub use sakuranovel::*;
 pub use stream::*;
 
 #[cfg(test)]

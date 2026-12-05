@@ -29,8 +29,8 @@ pub(crate) struct Genres {
     pub(crate) genre_list: Vec<Genre>,
 }
 
-/// Anime whose title matches `query`.
-pub fn search_anime(query: &str) -> Result<Vec<Anime>, String> {
+/// Anime whose title matches `query`, one page (from 1) at a time; an empty page ends the list.
+pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
     let q: String = query
         .trim()
         .chars()
@@ -45,18 +45,20 @@ pub fn search_anime(query: &str) -> Result<Vec<Anime>, String> {
         })
         .collect();
     match anime_source() {
+        // Otakudesu search has a single page.
+        AnimeSource::Otakudesu if page > 1 => Ok(Vec::new()),
         AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/search/{q}"))?.data.anime_list),
-        AnimeSource::Samehadaku => samehadaku::search(&q),
-        AnimeSource::Donghua => donghua::search(&q),
+        AnimeSource::Samehadaku => samehadaku::search(&q, page),
+        AnimeSource::Donghua => donghua::search(&q, page),
     }
 }
 
-/// First page of anime in a genre (`genre_id` from [`fetch_genres`], e.g. "action").
-pub fn genre_anime(genre_id: &str) -> Result<Vec<Anime>, String> {
+/// One page (from 1) of anime in a genre (`genre_id` from [`fetch_genres`], e.g. "action").
+pub fn genre_anime(genre_id: &str, page: u32) -> Result<Vec<Anime>, String> {
     match anime_source() {
-        AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/genre/{genre_id}?page=1"))?.data.anime_list),
-        AnimeSource::Samehadaku => samehadaku::genre(genre_id),
-        AnimeSource::Donghua => donghua::genre(genre_id),
+        AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/genre/{genre_id}?page={page}"))?.data.anime_list),
+        AnimeSource::Samehadaku => samehadaku::genre(genre_id, page),
+        AnimeSource::Donghua => donghua::genre(genre_id, page),
     }
 }
 
@@ -100,8 +102,7 @@ pub fn fetch_home() -> Result<Home, String> {
         AnimeSource::Samehadaku => samehadaku::home()?,
         AnimeSource::Donghua => donghua::home()?,
     };
-    let manga: Comics = get_json("/comic/populer")?;
-    Ok(Home { ongoing, completed, manga: manga.comics.into_iter().map(|c| Comic { image: full_size_komiku(&c.image), ..c }).collect() })
+    Ok(Home { ongoing, completed, manga: manga_home()? })
 }
 
 #[derive(Deserialize, Clone)]

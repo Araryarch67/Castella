@@ -3,10 +3,38 @@
 use super::*;
 
 impl App {
-    pub(crate) fn run_search(&mut self, ctx: &egui::Context, title: String, job: impl FnOnce() -> Result<Vec<Anime>, String> + Send + 'static) {
+    /// Start a result list; `load(page)` fetches page 1 now and later pages as the list scrolls.
+    pub(crate) fn run_search(&mut self, ctx: &egui::Context, title: String, load: impl Fn(u32) -> Result<Vec<Anime>, String> + Send + Sync + 'static) {
+        let load: Pager = std::sync::Arc::new(load);
         self.results = None;
         self.results_title = title;
-        self.search_job = Some(api::spawn(ctx, job));
+        self.page = 1;
+        self.more_job = None;
+        self.exhausted = false;
+        let first = load.clone();
+        self.search_job = Some(api::spawn(ctx, move || first(1)));
+        self.pager = Some(load);
+    }
+
+    /// Fetch the next page once the end of the list is on screen.
+    fn load_more(&mut self, ctx: &egui::Context) {
+        if self.more_job.is_some() || self.exhausted {
+            return;
+        }
+        let Some(load) = self.pager.clone() else { return };
+        self.page += 1;
+        let page = self.page;
+        self.more_job = Some(api::spawn(ctx, move || load(page)));
+    }
+
+    /// Append a finished page; a page with nothing new (or an error) ends the list.
+    fn poll_more(&mut self) {
+        let Some(done) = self.more_job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) else { return };
+        self.more_job = None;
+        let Some(Ok(list)) = &mut self.results else { return };
+        let fresh: Vec<Anime> = done.unwrap_or_default().into_iter().filter(|a| !list.iter().any(|b| b.anime_id == a.anime_id)).collect();
+        self.exhausted = fresh.is_empty();
+        list.extend(fresh);
     }
 
     pub(crate) fn clear_search(&mut self) {
@@ -14,10 +42,13 @@ impl App {
         self.searched.clear();
         self.results = None;
         self.search_job = None;
+        self.more_job = None;
+        self.pager = None;
     }
 
     pub(crate) fn search(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.poll_more();
         if let Some(done) = self.search_job.as_ref().and_then(|j| j.lock().ok().and_then(|mut s| s.take())) {
             self.results = Some(done);
             self.search_job = None;
@@ -46,7 +77,7 @@ impl App {
                 if enter || now - self.edited_at > 0.5 {
                     self.searched = q.clone();
                     let query = q.clone();
-                    self.run_search(&ctx, format!("Hasil untuk \"{q}\""), move || api::search_anime(&query));
+                    self.run_search(&ctx, format!("Hasil untuk \"{q}\""), move |page| api::search_anime(&query, page));
                 } else {
                     ctx.request_repaint_after(std::time::Duration::from_millis(500));
                 }
@@ -83,8 +114,7 @@ impl App {
         let mut open = None;
         match &self.results {
             None => {
-                ui.add_space(24.0);
-                ui.vertical_centered(|ui| loading_indicator(ui, 48.0, false));
+                skeleton_rows(ui, 8);
             }
             Some(Err(e)) => {
                 ui.label(RichText::new(e).text_style(type_style("bodyMedium")).color(ui.visuals().error_fg_color));
@@ -111,6 +141,15 @@ impl App {
                     }
                     if list_item(ui, None, art, &clean_title(&a.title), &sub.join(" - ")).row.clicked() {
                         open = Some(a.clone());
+                    }
+                }
+                // Infinite scroll: the tail row asks for the next page once it scrolls into view.
+                if !self.exhausted {
+                    let (tail, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+                    if self.more_job.is_some() {
+                        skeleton_rows(ui, 2);
+                    } else if ui.is_rect_visible(tail) {
+                        self.load_more(&ctx);
                     }
                 }
             }
@@ -167,7 +206,7 @@ impl App {
         if let Some((name, id)) = pick {
             self.query.clear();
             self.searched.clear();
-            self.run_search(&ctx, format!("Genre {name}"), move || api::genre_anime(&id));
+            self.run_search(&ctx, format!("Genre {name}"), move |page| api::genre_anime(&id, page));
         }
     }
 }

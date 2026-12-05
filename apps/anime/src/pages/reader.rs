@@ -3,7 +3,7 @@
 
 use castella::theme::c;
 use castella::*;
-use eframe::egui::{self, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use crate::api::{self, Chapter, ChapterRef, Images, Slot};
 
@@ -119,7 +119,9 @@ impl Reader {
                 });
             }
             (None, None) => {
-                paint_loading_indicator(ui, Rect::from_center_size(full.center(), Vec2::splat(56.0)), true);
+                // A page-shaped skeleton where the first page will land.
+                let w = full.width().min(full.height() / 1.45);
+                paint_skeleton(ui, Rect::from_center_size(full.center(), vec2(w, w * 1.45)), 0);
             }
             (Some(d), None) => {
                 let urls = d.images.clone();
@@ -169,11 +171,7 @@ impl Reader {
                     Some(t) => {
                         ui.painter().image(t.id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                     }
-                    None if ui.is_rect_visible(r) => {
-                        ui.painter().rect_filled(r, 0, c(M3Theme::scheme(ui).surface_container_lowest));
-                        paint_loading_indicator(ui, Rect::from_center_size(r.center(), Vec2::splat(48.0)), true);
-                    }
-                    None => {}
+                    None => paint_skeleton(ui, r, 0),
                 }
                 if resp.clicked() {
                     self.bars = !self.bars;
@@ -202,7 +200,10 @@ impl Reader {
                 let fit = t.size * (full.width() / t.size.x).min(full.height() / t.size.y);
                 ui.painter().image(t.id, Rect::from_center_size(full.center(), fit), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
-            None => paint_loading_indicator(ui, Rect::from_center_size(full.center(), Vec2::splat(56.0)), true),
+            None => {
+                let w = full.width().min(full.height() / 1.45);
+                paint_skeleton(ui, Rect::from_center_size(full.center(), vec2(w, w * 1.45)), 0);
+            }
         }
         // Tap zones: left third back, right third forward, middle toggles the bars.
         let resp = ui.interact(full, ui.scope_id().with("pages"), Sense::click());

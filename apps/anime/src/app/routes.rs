@@ -87,6 +87,24 @@ impl App {
         }
     }
 
+    /// Batch downloads or novels, a full page like the manga detail.
+    pub(crate) fn standalone_page(&mut self, ui: &mut Ui, frame: egui::Frame) {
+        let ctx = ui.ctx().clone();
+        let Some(b) = &mut self.standalone else { return };
+        let images = &mut self.images;
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            page_scroll(ui, ("standalone", b.title(), b.key()), |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+                padded(ui, SIDE, |ui| b.page(ui, &mut |url| images.get(&ctx, url)));
+                ui.add_space(120.0);
+            });
+            grain(ui, ui.max_rect());
+        });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.go_back(&ctx);
+        }
+    }
+
     pub(crate) fn detail_page(&mut self, ui: &mut Ui, frame: egui::Frame, width: f32, offset: f32) {
         let ctx = ui.ctx().clone();
         let Some(d) = &mut self.detail else { return };

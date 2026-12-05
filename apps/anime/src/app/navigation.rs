@@ -23,6 +23,10 @@ impl App {
             self.reader = None;
         } else if self.comic.is_some() {
             self.comic = None;
+        } else if let Some(p) = &mut self.standalone {
+            if !p.back() {
+                self.standalone = None;
+            }
         } else if self.detail.is_some() {
             self.detail = None;
         } else {
@@ -49,6 +53,7 @@ impl App {
             self.tab = i;
             self.detail = None;
             self.comic = None;
+            self.standalone = None;
             self.settings_sub = None;
             self.player_open = false;
         }

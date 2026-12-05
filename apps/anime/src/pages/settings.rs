@@ -4,7 +4,7 @@ use castella::theme::c;
 use castella::*;
 use eframe::egui::{self, Align2, FontId, RichText, Sense, Ui, Vec2, pos2, vec2};
 
-use crate::api::{AnimeSource, BASE, MANGA_PROVIDER, anime_source};
+use crate::api::{AnimeSource, MangaSource, anime_source, manga_source};
 
 pub struct User<'a> {
     pub name: &'a str,
@@ -33,7 +33,7 @@ pub fn page(ui: &mut Ui, user: &User) -> Option<Sub> {
     ui.add_space(12.0);
     profile_card(ui, user);
     ui.add_space(8.0);
-    let providers = format!("Anime: {}  -  Manga: {}", anime_source().name(), MANGA_PROVIDER.0);
+    let providers = format!("Anime: {}  -  Manga: {}", anime_source().name(), manga_source().name());
     let version = format!("Versi {}", env!("CARGO_PKG_VERSION"));
     let mut open = None;
     panel(ui, |ui| {
@@ -50,7 +50,7 @@ pub fn page(ui: &mut Ui, user: &User) -> Option<Sub> {
 
 /// A section's own page, under the same "Pengaturan" header style. Returns an anime provider
 /// the user picked.
-pub fn sub_page(ui: &mut Ui, sub: Sub) -> Option<AnimeSource> {
+pub fn sub_page(ui: &mut Ui, sub: Sub) -> Option<Pick> {
     ui.add_space(56.0);
     page_header(ui, sub.title());
     ui.add_space(12.0);
@@ -104,31 +104,40 @@ fn hint(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).text_style(type_style("bodyMedium")).color(ui.visuals().weak_text_color()));
 }
 
-/// Anime providers to pick from, then the manga provider; the active one is checked.
-fn providers(ui: &mut Ui) -> Option<AnimeSource> {
+/// A provider the user switched to.
+pub enum Pick {
+    Anime(AnimeSource),
+    Manga(MangaSource),
+}
+
+/// One row per provider, the active one checked; returns the one clicked.
+fn choices<T: Copy + PartialEq>(ui: &mut Ui, all: &[T], current: T, name: fn(T) -> &'static str, endpoint: fn(T) -> String) -> Option<T> {
+    let mut pick = None;
+    panel(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for &src in all {
+            let on = src == current;
+            let icon = if on { Icon::Check } else { Icon::Library };
+            if row(ui, icon, name(src), &endpoint(src), false).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                pick = Some(src);
+            }
+        }
+    });
+    pick
+}
+
+/// Anime and manga providers to pick from.
+fn providers(ui: &mut Ui) -> Option<Pick> {
     hint(ui, "Sumber tempat anime dan manga diambil. Semua lewat API Sanka Vollerei.");
     let label = |ui: &mut Ui, text: &str| {
         ui.add_space(8.0);
         ui.label(RichText::new(text).text_style(type_style("labelLarge")).color(ui.visuals().weak_text_color()));
     };
-    let mut pick = None;
     label(ui, "Anime");
-    panel(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for src in AnimeSource::ALL {
-            let on = src == anime_source();
-            let icon = if on { Icon::Check } else { Icon::Library };
-            if row(ui, icon, src.name(), &src.endpoint(), false).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
-                pick = Some(src);
-            }
-        }
-    });
+    let anime = choices(ui, &AnimeSource::ALL, anime_source(), AnimeSource::name, AnimeSource::endpoint).map(Pick::Anime);
     label(ui, "Manga");
-    panel(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        row(ui, Icon::Check, MANGA_PROVIDER.0, &format!("{BASE}{}", MANGA_PROVIDER.1), false);
-    });
-    pick
+    let manga = choices(ui, &MangaSource::ALL, manga_source(), MangaSource::name, MangaSource::endpoint).map(Pick::Manga);
+    anime.or(manga)
 }
 
 fn about(ui: &mut Ui) {

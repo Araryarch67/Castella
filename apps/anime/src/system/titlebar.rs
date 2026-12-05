@@ -11,73 +11,69 @@ pub const HEIGHT: f32 = 40.0;
 /// "Castella / page", and borderless window controls. Returns true when back was pressed.
 pub fn show(ui: &mut Ui, page: &str, can_back: bool) -> bool {
     let mut back = false;
-    egui::Panel::top("title-bar")
-        .exact_size(HEIGHT)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-        .show(ui, |ui| {
-            let s = M3Theme::scheme(ui);
-            let bar = ui.max_rect();
-            let ctx = ui.ctx().clone();
-            let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-            let cy = bar.center().y;
+    egui::Panel::top("title-bar").exact_size(HEIGHT).resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(ui.visuals().panel_fill)).show(ui, |ui| {
+        let s = M3Theme::scheme(ui);
+        let bar = ui.max_rect();
+        let ctx = ui.ctx().clone();
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let cy = bar.center().y;
 
-            // The empty bar moves the window; controls drawn on top take their own clicks.
-            let drag = ui.interact(bar, ui.scope_id().with("drag"), Sense::click_and_drag());
-            if drag.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            if drag.double_clicked() {
-                ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-            }
+        // The empty bar moves the window; controls drawn on top take their own clicks.
+        let drag = ui.interact(bar, ui.scope_id().with("drag"), Sense::click_and_drag());
+        if drag.drag_started() {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+        }
 
-            // Back slides in from the left when available, pushing the breadcrumb over.
-            let shown = ctx.animate_bool_with_time(ui.scope_id().with("back"), can_back, 0.2);
-            let mut x = bar.left() + 16.0;
-            if shown > 0.01 {
-                let r = Rect::from_center_size(pos2(bar.left() + 8.0 + 14.0 * shown, cy), Vec2::splat(28.0));
-                let resp = ui.interact(r, ui.scope_id().with("back-btn"), Sense::click()).on_hover_text("Kembali");
-                if resp.hovered() {
-                    ui.painter().circle_filled(r.center(), 14.0, c(s.on_surface).gamma_multiply(state::HOVER));
-                }
-                paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(18.0)), Icon::ArrowBack, c(s.on_surface).gamma_multiply(shown));
-                back = can_back && resp.clicked();
-                x += 28.0 * shown;
+        // Back slides in from the left when available, pushing the breadcrumb over.
+        let shown = ctx.animate_bool_with_time(ui.scope_id().with("back"), can_back, 0.2);
+        let mut x = bar.left() + 16.0;
+        if shown > 0.01 {
+            let r = Rect::from_center_size(pos2(bar.left() + 8.0 + 14.0 * shown, cy), Vec2::splat(28.0));
+            let resp = ui.interact(r, ui.scope_id().with("back-btn"), Sense::click()).on_hover_text("Kembali");
+            if resp.hovered() {
+                ui.painter().circle_filled(r.center(), 14.0, c(s.on_surface).gamma_multiply(state::HOVER));
             }
-            let brand = ui.painter().text(pos2(x, cy), egui::Align2::LEFT_CENTER, "Castella", egui::FontId::new(13.0, weight_family(BOLD)), c(s.on_surface));
-            if !page.is_empty() {
-                let quiet = c(s.on_surface_variant).gamma_multiply(0.8);
-                let slash = ui.painter().text(pos2(brand.right() + 10.0, cy), egui::Align2::LEFT_CENTER, "/", egui::FontId::new(13.0, weight_family(REGULAR)), quiet.gamma_multiply(0.6));
-                ui.painter().text(pos2(slash.right() + 10.0, cy), egui::Align2::LEFT_CENTER, page, egui::FontId::new(13.0, weight_family(MEDIUM)), quiet);
-            }
+            paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(18.0)), Icon::ArrowBack, c(s.on_surface).gamma_multiply(shown));
+            back = can_back && resp.clicked();
+            x += 28.0 * shown;
+        }
+        let brand = ui.painter().text(pos2(x, cy), egui::Align2::LEFT_CENTER, "Castella", egui::FontId::new(13.0, weight_family(BOLD)), c(s.on_surface));
+        if !page.is_empty() {
+            let quiet = c(s.on_surface_variant).gamma_multiply(0.8);
+            let slash =
+                ui.painter().text(pos2(brand.right() + 10.0, cy), egui::Align2::LEFT_CENTER, "/", egui::FontId::new(13.0, weight_family(REGULAR)), quiet.gamma_multiply(0.6));
+            ui.painter().text(pos2(slash.right() + 10.0, cy), egui::Align2::LEFT_CENTER, page, egui::FontId::new(13.0, weight_family(MEDIUM)), quiet);
+        }
 
-            // Borderless caption buttons: a soft circle only on hover, close turns error red.
-            let size = 28.0;
-            let kinds = [Glyph::Minimize, if maximized { Glyph::Restore } else { Glyph::Maximize }, Glyph::Close];
-            for (i, glyph) in kinds.into_iter().enumerate() {
-                let center = pos2(bar.right() - 20.0 - (2 - i) as f32 * (size + 8.0), cy);
-                let r = Rect::from_center_size(center, Vec2::splat(size));
-                let resp = ui.interact(r, ui.scope_id().with(("window", i)), Sense::click());
-                let close = matches!(glyph, Glyph::Close);
-                let hover = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-                if hover > 0.0 {
-                    let fill = if close { c(s.error).gamma_multiply(hover) } else { c(s.on_surface).gamma_multiply(state::HOVER * hover) };
-                    ui.painter().circle_filled(center, size / 2.0 * (0.8 + 0.2 * hover), fill);
-                }
-                let rest = c(s.on_surface_variant);
-                let fg = if close { rest.lerp_to_gamma(c(s.on_error), hover) } else { rest.lerp_to_gamma(c(s.on_surface), hover) };
-                paint_glyph(ui.painter(), center, glyph, fg);
-                if resp.clicked() {
-                    ctx.send_viewport_cmd(match glyph {
-                        Glyph::Minimize => ViewportCommand::Minimized(true),
-                        Glyph::Maximize | Glyph::Restore => ViewportCommand::Maximized(!maximized),
-                        Glyph::Close => ViewportCommand::Close,
-                    });
-                }
+        // Borderless caption buttons: a soft circle only on hover, close turns error red.
+        let size = 28.0;
+        let kinds = [Glyph::Minimize, if maximized { Glyph::Restore } else { Glyph::Maximize }, Glyph::Close];
+        for (i, glyph) in kinds.into_iter().enumerate() {
+            let center = pos2(bar.right() - 20.0 - (2 - i) as f32 * (size + 8.0), cy);
+            let r = Rect::from_center_size(center, Vec2::splat(size));
+            let resp = ui.interact(r, ui.scope_id().with(("window", i)), Sense::click());
+            let close = matches!(glyph, Glyph::Close);
+            let hover = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            if hover > 0.0 {
+                let fill = if close { c(s.error).gamma_multiply(hover) } else { c(s.on_surface).gamma_multiply(state::HOVER * hover) };
+                ui.painter().circle_filled(center, size / 2.0 * (0.8 + 0.2 * hover), fill);
             }
-            grain(ui, bar);
-        });
+            let rest = c(s.on_surface_variant);
+            let fg = if close { rest.lerp_to_gamma(c(s.on_error), hover) } else { rest.lerp_to_gamma(c(s.on_surface), hover) };
+            paint_glyph(ui.painter(), center, glyph, fg);
+            if resp.clicked() {
+                ctx.send_viewport_cmd(match glyph {
+                    Glyph::Minimize => ViewportCommand::Minimized(true),
+                    Glyph::Maximize | Glyph::Restore => ViewportCommand::Maximized(!maximized),
+                    Glyph::Close => ViewportCommand::Close,
+                });
+            }
+        }
+        grain(ui, bar);
+    });
     back
 }
 

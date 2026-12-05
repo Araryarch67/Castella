@@ -65,7 +65,9 @@ impl ComicPage {
                         }
                     }
                     None => {
-                        loading_indicator(ui, 48.0, false);
+                        skeleton_lines(ui, 4);
+                        ui.add_space(12.0);
+                        skeleton_rows(ui, 6);
                     }
                 }
                 return;
@@ -181,7 +183,7 @@ impl ComicPage {
         });
         ui.spacing_mut().item_spacing.y = 8.0;
         for ch in &chapters {
-            if chapter_row(ui, ch).clicked() {
+            if chapter_row(ui, &ch.chapter, &ch.date).clicked() {
                 action = Some(ch.slug.clone());
             }
         }
@@ -189,15 +191,16 @@ impl ComicPage {
     }
 }
 
-fn chapter_row(ui: &mut Ui, ch: &ChapterRef) -> egui::Response {
+/// Tappable chapter row: name, optional date, chevron. Shared with the novel page.
+pub(crate) fn chapter_row(ui: &mut Ui, name: &str, date: &str) -> egui::Response {
     let s = M3Theme::scheme(ui);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
     let p = ui.painter();
     p.rect_filled(r, shape::LARGE_INCREASED, overlay(c(s.surface_container), c(s.on_surface), hover(&resp)));
-    p.text(pos2(r.left() + 20.0, r.center().y), egui::Align2::LEFT_CENTER, &ch.chapter, type_style("titleMedium").resolve(ui.style()), c(s.on_surface));
+    p.text(pos2(r.left() + 20.0, r.center().y), egui::Align2::LEFT_CENTER, name, type_style("titleMedium").resolve(ui.style()), c(s.on_surface));
     let go = pos2(r.right() - 32.0, r.center().y);
-    if !ch.date.is_empty() {
-        p.text(pos2(go.x - 28.0, r.center().y), egui::Align2::RIGHT_CENTER, &ch.date, type_style("bodyMedium").resolve(ui.style()), c(s.on_surface_variant));
+    if !date.is_empty() {
+        p.text(pos2(go.x - 28.0, r.center().y), egui::Align2::RIGHT_CENTER, date, type_style("bodyMedium").resolve(ui.style()), c(s.on_surface_variant));
     }
     paint_icon(p, Rect::from_center_size(go, Vec2::splat(18.0)), Icon::ChevronRight, c(s.on_surface_variant));
     resp

@@ -7,15 +7,15 @@ mod desktop;
 mod home;
 mod library;
 mod navigation;
-mod settings_tab;
 mod routes;
 mod search;
-mod transition;
+mod settings_tab;
 #[cfg(test)]
 mod tests;
+mod transition;
 
+use crate::{Standalone, api, batch, comic, detail, layout, novel, player, presence, reader, settings, titlebar};
 use common::*;
-use crate::{api, comic, detail, layout, player, presence, reader, settings, titlebar};
 
 use std::sync::Arc;
 
@@ -48,6 +48,11 @@ pub(crate) struct App {
     search_job: Option<Slot<Vec<Anime>>>,
     results: Option<Result<Vec<Anime>, String>>,
     results_title: String,
+    /// Loads further pages of the current results; `page` is the last one requested.
+    pager: Option<Pager>,
+    page: u32,
+    more_job: Option<Slot<Vec<Anime>>>,
+    exhausted: bool,
     genres_job: Option<Slot<Vec<Genre>>>,
     genres: Vec<Genre>,
     library_query: String,
@@ -55,6 +60,8 @@ pub(crate) struct App {
     promo_open: bool,
     detail: Option<detail::Detail>,
     comic: Option<comic::ComicPage>,
+    /// Batch downloads or novels: full pages with their own back stack.
+    standalone: Option<Box<dyn Standalone>>,
     reader: Option<reader::Reader>,
     player: Option<player::Player>,
     player_open: bool,
@@ -72,6 +79,9 @@ pub(crate) struct App {
     tab_since: f64,
     tab_dir: f32,
 }
+
+/// Fetches one page (from 1) of a result list.
+pub(crate) type Pager = Arc<dyn Fn(u32) -> Result<Vec<Anime>, String> + Send + Sync>;
 
 impl App {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -93,6 +103,10 @@ impl App {
             search_job: None,
             results: None,
             results_title: String::new(),
+            pager: None,
+            page: 1,
+            more_job: None,
+            exhausted: false,
             genres_job: None,
             genres: Vec::new(),
             library_query: String::new(),
@@ -100,6 +114,7 @@ impl App {
             promo_open: true,
             detail: None,
             comic: None,
+            standalone: None,
             reader: None,
             player: None,
             player_open: false,
@@ -134,7 +149,6 @@ impl App {
         let url = self.home.as_ref().and_then(|h| h.ongoing.get(i % h.ongoing.len().max(1))).map(|a| a.poster.clone())?;
         self.art(ctx, &url)
     }
-
 }
 
 impl eframe::App for App {
@@ -154,6 +168,7 @@ impl eframe::App for App {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (self.tab, self.player_open, self.reader.is_some(), self.comic.as_ref().map(|c| c.slug.clone()), self.detail.as_ref().map(|d| d.anime.anime_id.clone())).hash(&mut h);
+            self.standalone.as_ref().map(|p| (p.title(), p.key())).hash(&mut h);
             h.finish()
         };
         if route != self.route {
@@ -163,13 +178,15 @@ impl eframe::App for App {
         // Custom window chrome, hidden while the player is fullscreen.
         if !self.player.as_ref().is_some_and(|p| self.player_open && p.is_fullscreen()) {
             let settings_sub = self.settings_sub.filter(|_| self.tab == 3);
-            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some() || settings_sub.is_some();
+            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.standalone.is_some() || self.detail.is_some() || settings_sub.is_some();
             let page = if self.player_open {
                 "Pemutar"
             } else if self.reader.is_some() {
                 "Baca manga"
             } else if self.comic.is_some() {
                 "Manga"
+            } else if let Some(p) = &self.standalone {
+                p.title()
             } else if self.detail.is_some() {
                 "Anime"
             } else if let Some(sub) = settings_sub {
@@ -238,6 +255,13 @@ impl eframe::App for App {
             }
             return;
         }
+        if self.standalone.is_some() {
+            self.standalone_page(ui, frame);
+            if bars {
+                self.bottom_bars(ui, width, false, offset);
+            }
+            return;
+        }
         if self.detail.is_some() {
             self.detail_page(ui, frame, width, offset);
             if bars {
@@ -255,4 +279,3 @@ impl eframe::App for App {
         }
     }
 }
-

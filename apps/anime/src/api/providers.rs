@@ -50,5 +50,49 @@ pub fn set_anime_source(s: AnimeSource) {
     ANIME.store(i as u8, Ordering::Relaxed);
 }
 
-/// Manga has one provider so far, so it is only listed.
-pub const MANGA_PROVIDER: (&str, &str) = ("Komiku", "/comic");
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MangaSource {
+    Komiku,
+    Komikindo,
+    Bacakomik,
+}
+
+impl MangaSource {
+    pub const ALL: [MangaSource; 3] = [MangaSource::Komiku, MangaSource::Komikindo, MangaSource::Bacakomik];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MangaSource::Komiku => "Komiku",
+            MangaSource::Komikindo => "Komikindo",
+            MangaSource::Bacakomik => "Bacakomik",
+        }
+    }
+
+    pub fn endpoint(self) -> String {
+        let path = match self {
+            MangaSource::Komiku => "/comic",
+            MangaSource::Komikindo => "/comic/komikindo",
+            MangaSource::Bacakomik => "/comic/bacakomik",
+        };
+        format!("{BASE}{path}")
+    }
+
+    /// Home row title: Komikindo only offers latest updates with usable slugs.
+    pub fn heading(self) -> &'static str {
+        match self {
+            MangaSource::Komikindo => "Manga terbaru",
+            _ => "Manga populer",
+        }
+    }
+}
+
+static MANGA: AtomicU8 = AtomicU8::new(0);
+
+pub fn manga_source() -> MangaSource {
+    MangaSource::ALL.get(MANGA.load(Ordering::Relaxed) as usize).copied().unwrap_or(MangaSource::Komiku)
+}
+
+pub fn set_manga_source(s: MangaSource) {
+    let i = MangaSource::ALL.iter().position(|x| *x == s).unwrap_or(0);
+    MANGA.store(i as u8, Ordering::Relaxed);
+}

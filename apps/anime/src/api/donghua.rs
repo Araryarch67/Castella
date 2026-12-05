@@ -46,12 +46,12 @@ pub(crate) fn home() -> Result<(Vec<Anime>, Vec<Anime>), String> {
     Ok((items(ongoing), items(completed)))
 }
 
-pub(crate) fn search(q: &str) -> Result<Vec<Anime>, String> {
-    Ok(items(get_json::<Data<Vec<Item>>>(&format!("{P}/search/{q}"))?.data))
+pub(crate) fn search(q: &str, page: u32) -> Result<Vec<Anime>, String> {
+    Ok(items(get_json::<Data<Vec<Item>>>(&format!("{P}/search/{q}/{page}"))?.data))
 }
 
-pub(crate) fn genre(id: &str) -> Result<Vec<Anime>, String> {
-    Ok(items(get_json::<Data<Vec<Item>>>(&format!("{P}/genres/{id}/1"))?.data))
+pub(crate) fn genre(id: &str, page: u32) -> Result<Vec<Anime>, String> {
+    Ok(items(get_json::<Data<Vec<Item>>>(&format!("{P}/genres/{id}/{page}"))?.data))
 }
 
 #[derive(Deserialize)]
@@ -151,9 +151,9 @@ mod tests {
         set_anime_source(AnimeSource::Donghua);
         let home = fetch_home().unwrap();
         assert!(!home.ongoing.is_empty() && !home.completed.is_empty());
-        assert!(!search_anime("little fairy yao").unwrap().is_empty());
+        assert!(!search_anime("little fairy yao", 1).unwrap().is_empty());
         let g = fetch_genres().unwrap();
-        assert!(!genre_anime("action").unwrap().is_empty() && !g.is_empty());
+        assert!(!genre_anime("action", 1).unwrap().is_empty() && !genre_anime("action", 2).unwrap().is_empty() && !g.is_empty());
         let d = fetch_anime("little-fairy-yao").unwrap();
         assert!(d.episode_list.iter().any(|e| e.eps.is_some()));
         let ep = fetch_episode("little-fairy-yao-episode-03-subtitle-indonesia").unwrap();
