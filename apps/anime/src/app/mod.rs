@@ -1,0 +1,252 @@
+//! The app shell: state, routing between pages, and the eframe entry point. Pages, panels and
+//! chrome live in the child modules; each adds `impl App` methods.
+
+mod activity;
+mod common;
+mod desktop;
+mod home;
+mod library;
+mod navigation;
+mod settings_tab;
+mod routes;
+mod search;
+mod transition;
+#[cfg(test)]
+mod tests;
+
+use common::*;
+use crate::{api, comic, detail, layout, player, presence, reader, settings, titlebar};
+
+use std::sync::Arc;
+
+use api::{Anime, Genre, Home, Images, Slot};
+use castella::theme;
+use castella::*;
+use eframe::egui;
+use egui::load::SizedTexture;
+use egui::{Color32, Margin, Rect, RichText, Ui, Vec2, pos2};
+use player::clock;
+
+/// Side margin on the landing page.
+const HOME_SIDE: f32 = 38.0;
+/// Side margin on the other pages and the floating bars.
+const SIDE: f32 = 25.0;
+/// Anime and manga posters are roughly 5:7.
+const POSTER: Vec2 = Vec2::new(143.0, 200.0);
+
+pub(crate) struct App {
+    images: Images,
+    home_job: Slot<Home>,
+    home: Option<Arc<Home>>,
+    error: Option<String>,
+    tab: usize,
+    playing: bool,
+    query: String,
+    /// Text last sent to the search endpoint (empty for genre browsing).
+    searched: String,
+    edited_at: f64,
+    search_job: Option<Slot<Vec<Anime>>>,
+    results: Option<Result<Vec<Anime>, String>>,
+    results_title: String,
+    genres_job: Option<Slot<Vec<Genre>>>,
+    genres: Vec<Genre>,
+    library_query: String,
+    chip: usize,
+    promo_open: bool,
+    detail: Option<detail::Detail>,
+    comic: Option<comic::ComicPage>,
+    reader: Option<reader::Reader>,
+    player: Option<player::Player>,
+    player_open: bool,
+    mini_menu: bool,
+    /// A chapter the user wants to read while anime is playing, waiting on the dialog.
+    read_pending: Option<reader::Reader>,
+    presence: presence::Presence,
+    /// Which page was on screen last frame, to settle layout before showing a new one.
+    route: u64,
+    /// Tab transition: the tab sliding out, when the switch happened, and +1 / -1 for direction.
+    tab_from: usize,
+    tab_shown: usize,
+    tab_since: f64,
+    tab_dir: f32,
+}
+
+impl App {
+    pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let ctx = &cc.egui_ctx;
+        M3Theme::with_variant(0x8C4A60, Variant::Monochrome).pure_black().apply(ctx);
+        ctx.set_theme(egui::Theme::Dark);
+        // Optional start tab as first argument (0 home, 1 search, 2 library, 3 settings).
+        let tab = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0);
+        Self {
+            images: Images::default(),
+            home_job: api::spawn(ctx, api::fetch_home),
+            home: None,
+            error: None,
+            tab,
+            playing: false,
+            query: String::new(),
+            searched: String::new(),
+            edited_at: 0.0,
+            search_job: None,
+            results: None,
+            results_title: String::new(),
+            genres_job: None,
+            genres: Vec::new(),
+            library_query: String::new(),
+            chip: 0,
+            promo_open: true,
+            detail: None,
+            comic: None,
+            reader: None,
+            player: None,
+            player_open: false,
+            mini_menu: false,
+            read_pending: None,
+            presence: presence::Presence::start(),
+            route: 0,
+            tab_from: 0,
+            tab_shown: 0,
+            tab_since: f64::NEG_INFINITY,
+            tab_dir: 1.0,
+        }
+    }
+
+    /// Move a finished home fetch into `home` / `error`.
+    fn poll(&mut self) {
+        let done = self.home_job.lock().ok().and_then(|mut s| s.take());
+        match done {
+            Some(Ok(h)) => self.home = Some(Arc::new(h)),
+            Some(Err(e)) => self.error = Some(e),
+            None => {}
+        }
+    }
+
+    fn art(&mut self, ctx: &egui::Context, url: &str) -> Option<SizedTexture> {
+        self.images.get(ctx, url)
+    }
+
+    /// The `i`-th ongoing anime poster, for decorative spots (tiles, promo strip).
+    fn poster(&mut self, ctx: &egui::Context, i: usize) -> Option<SizedTexture> {
+        let url = self.home.as_ref().and_then(|h| h.ongoing.get(i % h.ongoing.len().max(1))).map(|a| a.poster.clone())?;
+        self.art(ctx, &url)
+    }
+
+}
+
+impl eframe::App for App {
+    /// Stop the decoders before the process ends (dropping the player kills them).
+    fn on_exit(&mut self) {
+        self.player = None;
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.poll();
+        let activity = self.activity();
+        self.presence.set(activity);
+        // A new page's first pass measures with stale sizes (scroll areas, columns, panels), so
+        // it would show one frame laid out wrong and then jump. Discard that pass: egui reruns the
+        // frame immediately and only the settled layout is painted.
+        let route = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.tab, self.player_open, self.reader.is_some(), self.comic.as_ref().map(|c| c.slug.clone()), self.detail.as_ref().map(|d| d.anime.anime_id.clone())).hash(&mut h);
+            h.finish()
+        };
+        if route != self.route {
+            self.route = route;
+            ui.ctx().request_discard("page changed");
+        }
+        // Custom window chrome, hidden while the player is fullscreen.
+        if !self.player.as_ref().is_some_and(|p| self.player_open && p.is_fullscreen()) {
+            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some();
+            let page = if self.player_open {
+                "Pemutar"
+            } else if self.reader.is_some() {
+                "Baca manga"
+            } else if self.comic.is_some() {
+                "Manga"
+            } else if self.detail.is_some() {
+                "Anime"
+            } else {
+                ["Beranda", "Cari", "Pustaka", "Pengaturan"][self.tab.min(3)]
+            };
+            if titlebar::show(ui, page, can_back) {
+                self.go_back(ui.ctx());
+            }
+            titlebar::resize_edges(ui.ctx());
+        }
+        let width = ui.available_width();
+        let frame = egui::Frame::new().fill(ui.visuals().panel_fill);
+        let ctx = ui.ctx().clone();
+        if let Some(p) = &mut self.player {
+            p.tick(&ctx);
+        }
+        let full = width;
+        let wide = layout::expanded(full);
+        // Desktop: content sits in a rounded surface panel inset from the window, as in the reference.
+        let panel = if wide {
+            let s = M3Theme::scheme(ui);
+            egui::Frame::new().fill(theme::c(s.surface_container_low)).corner_radius(12).outer_margin(Margin { left: 0, right: 8, top: 8, bottom: 8 })
+        } else {
+            frame
+        };
+        if self.player_open && self.player.is_some() {
+            let fullscreen = self.player.as_ref().is_some_and(player::Player::is_fullscreen);
+            if wide && !fullscreen {
+                self.rail(ui);
+                self.player_page(ui, panel);
+            } else {
+                self.player_page(ui, frame);
+            }
+            return;
+        }
+        if let Some(r) = &mut self.reader {
+            let images = &mut self.images;
+            let action = egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ui, |ui| r.page_ui(ui, images)).inner;
+            if let reader::Action::Close = action {
+                self.reader = None;
+            }
+            return;
+        }
+        // Expanded windows: M3 navigation rail instead of the floating bottom bar.
+        if wide {
+            self.rail(ui);
+        }
+        let offset = if wide { layout::RAIL } else { 0.0 };
+        let mut width = full - offset;
+        let desk = wide && self.player.is_some();
+        if desk {
+            self.desktop_bar(ui);
+            if full >= layout::NOW_PLAYING_MIN {
+                self.now_playing(ui);
+                width -= layout::NOW_PLAYING;
+            }
+        }
+        let frame = panel;
+        let bars = !desk;
+        if self.comic.is_some() {
+            self.comic_page(ui, frame);
+            if bars {
+                self.bottom_bars(ui, width, false, offset);
+            }
+            return;
+        }
+        if self.detail.is_some() {
+            self.detail_page(ui, frame, width, offset);
+            if bars {
+                self.bottom_bars(ui, width, false, offset);
+            }
+            return;
+        }
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            self.tab_pages(ui);
+            grain(ui, ui.max_rect());
+        });
+
+        if bars {
+            self.bottom_bars(ui, width, !wide, offset);
+        }
+    }
+}
+

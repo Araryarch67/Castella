@@ -14,6 +14,7 @@ pub struct Detail {
     grid: bool,
     oldest_first: bool,
     expanded: bool,
+    filter: crate::pages::episode_filter::EpisodeFilter,
 }
 
 pub enum Action {
@@ -25,7 +26,7 @@ pub enum Action {
 impl Detail {
     pub fn open(ctx: &egui::Context, anime: Anime) -> Self {
         let id = anime.anime_id.clone();
-        Self { job: api::spawn(ctx, move || api::fetch_anime(&id)), anime, data: None, error: None, grid: false, oldest_first: false, expanded: false }
+        Self { job: api::spawn(ctx, move || api::fetch_anime(&id)), anime, data: None, error: None, grid: false, oldest_first: false, expanded: false, filter: Default::default() }
     }
 
     fn poll(&mut self) {
@@ -202,25 +203,27 @@ impl Detail {
     /// "Episode (N)" header with grid and sort toggles, then the list or grid. Returns a tapped episode.
     fn episode_section(&mut self, ui: &mut Ui) -> Option<String> {
         let s = M3Theme::scheme(ui);
-        let mut eps = self.episodes();
+        let all = self.episodes();
+        // Title on its own line, controls under it, so they never collide in a narrow column.
+        ui.label(RichText::new(format!("Episode ({})", all.len())).text_style(type_style("headlineSmall")));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if toggle_chip(ui, Some(Icon::Grid), "Grid", self.grid).clicked() {
+                self.grid = !self.grid;
+            }
+            if toggle_chip(ui, None, if self.oldest_first { "Terlama" } else { "Terbaru" }, false).clicked() {
+                self.oldest_first = !self.oldest_first;
+            }
+        });
+        self.filter.ui(ui, "detail-episodes", &all);
+        let mut eps: Vec<Episode> = all.into_iter().filter(|e| self.filter.keep(e)).collect();
         if self.oldest_first {
             eps.reverse();
         }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Episode ({})", eps.len())).text_style(type_style("headlineSmall")));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if toggle_chip(ui, None, if self.oldest_first { "Terlama" } else { "Terbaru" }, false).clicked() {
-                    self.oldest_first = !self.oldest_first;
-                }
-                if toggle_chip(ui, Some(Icon::Grid), "Grid", self.grid).clicked() {
-                    self.grid = !self.grid;
-                }
-            });
-        });
         let mut picked = None;
         if eps.is_empty() {
-            ui.label(RichText::new("Belum ada episode.").text_style(type_style("bodyLarge")).color(c(s.on_surface_variant)));
+            let msg = if self.filter.active() { "Tidak ada episode yang cocok." } else { "Belum ada episode." };
+            ui.label(RichText::new(msg).text_style(type_style("bodyLarge")).color(c(s.on_surface_variant)));
         } else if self.grid {
             let gap = 8.0;
             let w = ui.available_width();
@@ -253,9 +256,9 @@ impl Detail {
     }
 
     /// Compact bar shown once the header has scrolled away. Returns true on back.
-    pub fn top_bar(&self, ctx: &egui::Context, x: f32, width: f32) -> bool {
+    pub fn top_bar(&self, ctx: &egui::Context, at: egui::Pos2, width: f32) -> bool {
         let mut back = false;
-        egui::Area::new(egui::Id::unique("detail-top-bar")).fixed_pos(pos2(x, 0.0)).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("detail-top-bar")).fixed_pos(at).show(ctx, |ui| {
             let s = M3Theme::scheme(ui);
             let (r, _) = ui.allocate_exact_size(vec2(width, 64.0), Sense::hover());
             ui.painter().rect_filled(r, 0, c(s.surface_container));

@@ -55,7 +55,7 @@ impl Reader {
         self.job = Some(api::spawn(ctx, move || api::fetch_chapter(&slug)));
     }
 
-    fn label(&self) -> String {
+    pub fn label(&self) -> String {
         self.chapters.iter().find(|c| c.slug == self.slug).map(|c| c.chapter.clone()).or_else(|| self.data.as_ref().map(|d| d.chapter_title.clone())).unwrap_or_default()
     }
 
