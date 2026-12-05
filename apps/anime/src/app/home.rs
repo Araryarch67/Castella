@@ -92,7 +92,7 @@ impl App {
         ui.add_space(28.0);
         let batch = padded(ui, HOME_SIDE, |ui| section_header(ui, "Batch download", Some("Satu season sekaligus, dari Kusonime")).clicked());
         if batch {
-            self.standalone = Some(Box::new(batch::BatchPage::open(&ctx)));
+            self.tab = BATCH_TAB;
         }
         ui.add_space(20.0);
         if padded(ui, HOME_SIDE, |ui| section_header(ui, "Novel", Some("Light novel terjemahan, dari SakuraNovel")).clicked()) {

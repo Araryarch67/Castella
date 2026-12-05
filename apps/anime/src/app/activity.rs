@@ -34,7 +34,7 @@ impl App {
         } else if let Some(d) = &self.detail {
             format!("Melihat {}", d.title())
         } else {
-            ["Di beranda", "Mencari anime", "Di pustaka", "Di profil"][self.tab.min(3)].to_owned()
+            ["Di beranda", "Mencari anime", "Mencari batch", "Di pustaka", "Di profil"][self.tab.min(SETTINGS_TAB)].to_owned()
         };
         Some(Activity { kind: Kind::Playing, details: "Menjelajah".to_owned(), state: page, start: None, end: None, image: None, image_text: None })
     }

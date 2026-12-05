@@ -16,6 +16,7 @@ mod transition;
 
 use crate::{Standalone, api, batch, comic, detail, layout, novel, player, presence, reader, settings, titlebar};
 use common::*;
+use navigation::{BATCH_TAB, SETTINGS_TAB, TABS};
 
 use std::sync::Arc;
 
@@ -62,6 +63,8 @@ pub(crate) struct App {
     comic: Option<comic::ComicPage>,
     /// Batch downloads or novels: full pages with their own back stack.
     standalone: Option<Box<dyn Standalone>>,
+    /// The Batch tab, opened on first visit.
+    batch: Option<batch::BatchPage>,
     reader: Option<reader::Reader>,
     player: Option<player::Player>,
     player_open: bool,
@@ -73,6 +76,8 @@ pub(crate) struct App {
     presence: presence::Presence,
     /// Which page was on screen last frame, to settle layout before showing a new one.
     route: u64,
+    /// The window has been sized and centred on its monitor.
+    placed: bool,
     /// Tab transition: the tab sliding out, when the switch happened, and +1 / -1 for direction.
     tab_from: usize,
     tab_shown: usize,
@@ -115,6 +120,7 @@ impl App {
             detail: None,
             comic: None,
             standalone: None,
+            batch: None,
             reader: None,
             player: None,
             player_open: false,
@@ -123,6 +129,7 @@ impl App {
             settings_sub: None,
             presence: presence::Presence::start(),
             route: 0,
+            placed: false,
             tab_from: 0,
             tab_shown: 0,
             tab_since: f64::NEG_INFINITY,
@@ -158,6 +165,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if !self.placed {
+            self.placed = titlebar::center(ui.ctx());
+        }
         self.poll();
         let activity = self.activity();
         self.presence.set(activity);
@@ -169,6 +179,7 @@ impl eframe::App for App {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (self.tab, self.player_open, self.reader.is_some(), self.comic.as_ref().map(|c| c.slug.clone()), self.detail.as_ref().map(|d| d.anime.anime_id.clone())).hash(&mut h);
             self.standalone.as_ref().map(|p| (p.title(), p.key())).hash(&mut h);
+            self.batch.as_ref().map(|b| b.key()).hash(&mut h);
             h.finish()
         };
         if route != self.route {
@@ -177,8 +188,14 @@ impl eframe::App for App {
         }
         // Custom window chrome, hidden while the player is fullscreen.
         if !self.player.as_ref().is_some_and(|p| self.player_open && p.is_fullscreen()) {
-            let settings_sub = self.settings_sub.filter(|_| self.tab == 3);
-            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.standalone.is_some() || self.detail.is_some() || settings_sub.is_some();
+            let settings_sub = self.settings_sub.filter(|_| self.tab == SETTINGS_TAB);
+            let can_back = self.player_open
+                || self.reader.is_some()
+                || self.comic.is_some()
+                || self.standalone.is_some()
+                || self.detail.is_some()
+                || settings_sub.is_some()
+                || self.batch_open();
             let page = if self.player_open {
                 "Pemutar"
             } else if self.reader.is_some() {
@@ -192,7 +209,7 @@ impl eframe::App for App {
             } else if let Some(sub) = settings_sub {
                 sub.title()
             } else {
-                ["Beranda", "Cari", "Pustaka", "Pengaturan"][self.tab.min(3)]
+                TABS[self.tab.min(SETTINGS_TAB)].1
             };
             if titlebar::show(ui, page, can_back) {
                 self.go_back(ui.ctx());

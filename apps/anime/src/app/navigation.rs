@@ -11,6 +11,11 @@ pub(crate) enum MiniAction {
     Close,
 }
 
+/// Tabs in order, for the rail and the title bar; the last one is settings.
+pub(crate) const TABS: [(Icon, &str); 5] = [(Icon::Home, "Beranda"), (Icon::Search, "Cari"), (Icon::Download, "Batch"), (Icon::Library, "Pustaka"), (Icon::Tune, "Pengaturan")];
+pub(crate) const BATCH_TAB: usize = 2;
+pub(crate) const SETTINGS_TAB: usize = TABS.len() - 1;
+
 impl App {
     /// Title-bar back: leave whatever is on top (player page, reader, manga, anime detail).
     pub(crate) fn go_back(&mut self, ctx: &egui::Context) {
@@ -29,6 +34,8 @@ impl App {
             }
         } else if self.detail.is_some() {
             self.detail = None;
+        } else if self.batch_open() {
+            self.batch.as_mut().map(Standalone::back);
         } else {
             self.settings_sub = None;
         }
@@ -43,8 +50,7 @@ impl App {
             .show_separator_line(false)
             .frame(rail_frame)
             .show(ui, |ui| {
-                let items = [(Icon::Home, "Beranda"), (Icon::Search, "Cari"), (Icon::Library, "Pustaka"), (Icon::Tune, "Pengaturan")];
-                let t = navigation_rail(ui, self.tab, &items, 1);
+                let t = navigation_rail(ui, self.tab, &TABS, 1);
                 grain(ui, ui.max_rect().expand(8.0));
                 t
             })
@@ -113,7 +119,7 @@ impl App {
                 }
             }
             if nav {
-                floating_nav_bar(ui, &mut self.tab, &[Icon::Home, Icon::Search, Icon::Library, Icon::Logo]);
+                floating_nav_bar(ui, &mut self.tab, &[Icon::Home, Icon::Search, Icon::Download, Icon::Library, Icon::Logo]);
             }
         });
         if self.mini_menu && self.player.is_some() {

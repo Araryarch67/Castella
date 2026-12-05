@@ -7,6 +7,17 @@ use eframe::egui::{self, Color32, CursorIcon, Rect, ResizeDirection, Sense, Stro
 
 pub const HEIGHT: f32 = 40.0;
 
+/// First launch placement: eframe centres the window before it knows the monitor, so on a
+/// scaled screen smaller than the default size it ends up clamped into the top-left corner.
+/// Once the monitor size is known, fit the window to it and centre it. Returns true when done.
+pub fn center(ctx: &egui::Context) -> bool {
+    let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) else { return false };
+    let size = vec2(1280.0, 800.0).min(monitor * 0.85);
+    ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(((monitor - size) / 2.0).to_pos2()));
+    true
+}
+
 /// Draws the bar as a top panel: back (when there is somewhere to go), a quiet breadcrumb
 /// "Castella / page", and borderless window controls. Returns true when back was pressed.
 pub fn show(ui: &mut Ui, page: &str, can_back: bool) -> bool {

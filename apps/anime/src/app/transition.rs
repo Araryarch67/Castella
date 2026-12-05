@@ -41,7 +41,8 @@ impl App {
                 match tab {
                     0 => self.home(ui),
                     1 => self.search(ui),
-                    2 => self.library(ui),
+                    BATCH_TAB => self.batch_tab(ui),
+                    3 => self.library(ui),
                     _ => self.settings(ui),
                 }
                 ui.add_space(190.0); // room for the floating mini player and nav

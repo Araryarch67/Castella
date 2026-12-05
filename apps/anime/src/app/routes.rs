@@ -105,6 +105,19 @@ impl App {
         }
     }
 
+    /// Batch tab: Kusonime season downloads, opened on first visit.
+    pub(crate) fn batch_tab(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let b = self.batch.get_or_insert_with(|| batch::BatchPage::open(&ctx));
+        let images = &mut self.images;
+        padded(ui, SIDE, |ui| b.page(ui, &mut |url| images.get(&ctx, url)));
+    }
+
+    /// A batch is open on the Batch tab (so back closes it, not the tab).
+    pub(crate) fn batch_open(&self) -> bool {
+        self.tab == BATCH_TAB && self.batch.as_ref().is_some_and(|b| b.key().is_some())
+    }
+
     pub(crate) fn detail_page(&mut self, ui: &mut Ui, frame: egui::Frame, width: f32, offset: f32) {
         let ctx = ui.ctx().clone();
         let Some(d) = &mut self.detail else { return };
