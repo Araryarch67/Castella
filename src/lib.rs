@@ -5,10 +5,14 @@
 //! castella::button(ui, castella::ButtonKind::Filled, "Save");
 //! ```
 
+pub mod icons;
+pub mod mobile;
 pub mod theme;
 pub mod widgets;
 
-pub use theme::{shape, state, type_style, M3Theme, TYPE_SCALE};
+pub use theme::{shape, state, type_style, weight_family, M3Theme, Variant, BOLD, MEDIUM, REGULAR, TYPE_SCALE};
+pub use icons::{paint_icon, Icon};
+pub use mobile::*;
 pub use widgets::*;
 
 #[cfg(test)]
@@ -48,5 +52,25 @@ mod tests {
         assert_eq!(ctx.style_of(egui::Theme::Dark).visuals.panel_fill, theme::c(t.dark.surface));
         assert_eq!(ctx.style_of(egui::Theme::Light).visuals.panel_fill, theme::c(t.light.surface));
         assert!(ctx.style_of(egui::Theme::Light).text_styles.contains_key(&type_style("displayLarge")));
+    }
+
+    #[test]
+    fn mobile_components_lay_out_headless() {
+        let ctx = egui::Context::default();
+        M3Theme::from_seed(0x8C4A60).apply(&ctx);
+        let mut tab = 0;
+        let mut playing = false;
+        let mut card_rect = egui::Rect::NOTHING;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            hero(ui, None, "Lanjutkan", "Judul", "Tonton", 300.0);
+            section_header(ui, "Judul bagian", Some("Overline"));
+            card_rect = media_card(ui, None, "Judul yang sangat panjang sekali", "Sub", egui::vec2(128.0, 192.0)).rect;
+            card_progress(ui, card_rect, 1.5);
+            list_item(ui, Some(1), None, "Judul", "Sub");
+            mini_player(ui, None, "Judul", "Sub", &mut playing);
+            floating_nav_bar(ui, &mut tab, &[Icon::Home, Icon::Search]);
+        });
+        out.textures_delta.clear(); // no renderer in tests
+        assert_eq!(card_rect.size(), egui::vec2(128.0, 192.0));
     }
 }

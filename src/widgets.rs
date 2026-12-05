@@ -1,5 +1,6 @@
 //! M3 components drawn with egui. Each reads the active scheme via [`M3Theme::scheme`].
 
+use crate::icons::{paint_icon, Icon};
 use crate::theme::{c, overlay, shape, state, type_style, M3Theme};
 use egui::{
     Color32, CornerRadius, Frame, Margin, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2,
@@ -66,7 +67,7 @@ fn pill(ui: &mut Ui, text: &str, fill: Color32, fg: Color32, stroke: Stroke, rai
 }
 
 /// M3 FAB: 56dp, large-ish corner (16dp), primary container.
-pub fn fab(ui: &mut Ui, icon: &str) -> Response {
+pub fn fab(ui: &mut Ui, icon: Icon) -> Response {
     let s = M3Theme::scheme(ui);
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::click());
     let fill = overlay(c(s.primary_container), c(s.on_primary_container), layer_for(&resp));
@@ -74,7 +75,7 @@ pub fn fab(ui: &mut Ui, icon: &str) -> Response {
     p.add(Shadow { offset: [0, 3], blur: 8, spread: 0, color: Color32::from_black_alpha(70) }
         .as_shape(rect, CornerRadius::same(shape::LARGE)));
     p.rect_filled(rect, CornerRadius::same(shape::LARGE), fill);
-    p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(24.0), c(s.on_primary_container));
+    paint_icon(p, egui::Rect::from_center_size(rect.center(), Vec2::splat(24.0)), icon, c(s.on_primary_container));
     resp
 }
 
@@ -155,7 +156,7 @@ pub fn filter_chip(ui: &mut Ui, selected: &mut bool, text: &str) -> Response {
 }
 
 /// M3 navigation bar: 80dp tall, pill indicator on the selected item.
-pub fn navigation_bar(ui: &mut Ui, selected: &mut usize, items: &[(&str, &str)]) {
+pub fn navigation_bar(ui: &mut Ui, selected: &mut usize, items: &[(Icon, &str)]) {
     let s = M3Theme::scheme(ui);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::hover());
     ui.painter().rect_filled(rect, 0, c(s.surface_container));
@@ -173,7 +174,7 @@ pub fn navigation_bar(ui: &mut Ui, selected: &mut usize, items: &[(&str, &str)])
         let p = ui.painter();
         p.rect_filled(pill, CornerRadius::same(shape::FULL), fill);
         let icon_c = c(if on { s.on_secondary_container } else { s.on_surface_variant });
-        p.text(pill.center(), egui::Align2::CENTER_CENTER, *icon, egui::FontId::proportional(20.0), icon_c);
+        paint_icon(p, egui::Rect::from_center_size(pill.center(), Vec2::splat(24.0)), *icon, icon_c);
         let label_c = c(if on { s.on_surface } else { s.on_surface_variant });
         p.text(egui::pos2(cell.center().x, cell.top() + 60.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::proportional(12.0), label_c);
     }

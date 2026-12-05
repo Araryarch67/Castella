@@ -10,7 +10,7 @@ struct Gallery { seed: usize, on: bool, chips: [bool; 3], nav: usize, text: Stri
 impl eframe::App for Gallery {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::bottom("nav").frame(egui::Frame::NONE).show(ui, |ui| {
-            navigation_bar(ui, &mut self.nav, &[("H", "Home"), ("S", "Saved"), ("G", "Settings")]);
+            navigation_bar(ui, &mut self.nav, &[(Icon::Home, "Home"), (Icon::Search, "Search"), (Icon::Library, "Library")]);
         });
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -34,7 +34,7 @@ impl eframe::App for Gallery {
                         button(ui, k, &format!("{k:?}"));
                     }
                     ui.add_enabled_ui(false, |ui| button(ui, ButtonKind::Filled, "Disabled"));
-                    fab(ui, "+");
+                    fab(ui, Icon::Add);
                 });
 
                 section(ui, "Selection");
