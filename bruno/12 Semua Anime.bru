@@ -1,0 +1,27 @@
+meta {
+  name: Semua Anime
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/anime/unlimited
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Semua anime, dikelompokkan per huruf awal.
+
+  `GET /anime/unlimited`
+
+  ```
+  data.list[]: startWith, animeList[] { title, animeId, href }
+  Catatan: respons besar.
+  ```
+}

@@ -1,0 +1,34 @@
+meta {
+  name: Detail Lengkap Anime
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/anime/anime/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: enen-shouboutai-season-3-p2-sub-indo
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Detail lengkap sebuah anime.
+
+  `GET /anime/anime/:slug`
+
+  ```
+  data: title, poster, japanese, score, producers, type, status, episodes, duration, aired, studios, batch,
+    synopsis { paragraphs[], connections[] },
+    genreList[] { title, genreId, href },
+    episodeList[] { title, eps, date, episodeId, href },
+    recommendedAnimeList[] { title, poster, animeId, href }
+  ```
+}

@@ -1,0 +1,35 @@
+meta {
+  name: Detail dan Link Nonton Episode
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/anime/episode/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: nnshbti-s3-p2-episode-13-sub-indo
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Detail episode beserta link streaming dan download.
+
+  `GET /anime/episode/:slug`
+
+  ```
+  data: title, animeId, releaseTime, defaultStreamingUrl,
+    hasPrevEpisode, prevEpisode { title, episodeId }, hasNextEpisode, nextEpisode,
+    server.qualities[] { title, serverList[] { title, serverId } },
+    downloadUrl.qualities[] { title, size, urls[] { title, url } },
+    info { credit, encoder, duration, type, genreList[], episodeList[] }
+  Catatan: slug contoh di halaman docs asli (mebsn-episode-1-sub-indo) sudah tidak ada (500).
+  ```
+}

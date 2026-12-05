@@ -1,0 +1,31 @@
+meta {
+  name: Anime Tamat per Halaman
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/anime/complete-anime?page=1
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Daftar anime tamat per halaman.
+
+  `GET /anime/complete-anime`
+
+  ```
+  data.animeList[]: title, poster, episodes, score, lastReleaseDate, animeId, href
+  pagination: terisi
+  ```
+}

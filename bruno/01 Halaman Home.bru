@@ -1,0 +1,27 @@
+meta {
+  name: Halaman Home
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/anime/home
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Data halaman utama: anime ongoing dan completed.
+
+  `GET /anime/home`
+
+  ```
+  data.ongoing.animeList[]: title, poster, episodes, releaseDay, latestReleaseDate, animeId, href
+  data.completed.animeList[]: title, poster, episodes, score, lastReleaseDate, animeId, href
+  ```
+}

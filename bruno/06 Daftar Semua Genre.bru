@@ -1,0 +1,26 @@
+meta {
+  name: Daftar Semua Genre
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/anime/genre
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Daftar semua genre.
+
+  `GET /anime/genre`
+
+  ```
+  data.genreList[]: title, genreId, href
+  ```
+}

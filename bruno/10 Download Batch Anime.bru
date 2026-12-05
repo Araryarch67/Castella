@@ -1,0 +1,31 @@
+meta {
+  name: Download Batch Anime
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/anime/batch/:slug
+  body: none
+  auth: none
+}
+
+params:path {
+  slug: jshk-s2-batch-sub-indo
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Link download batch sebuah anime.
+
+  `GET /anime/batch/:slug`
+
+  ```
+  data: title, animeId, poster, japanese, type, score, episodes, duration, studios, producers, aired, credit,
+    genreList[], downloadUrl.formats[] { title, qualities[] { title, size, urls[] } }
+  ```
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Ambil URL Stream Server
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/anime/server/:serverId
+  body: none
+  auth: none
+}
+
+params:path {
+  serverId: 6EA7A7-5-8B5u
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  URL embed streaming dari serverId yang didapat di detail episode.
+
+  `GET /anime/server/:serverId`
+
+  ```
+  data.url: URL embed (iframe)
+  Catatan: serverId bisa kedaluwarsa. Ambil yang baru dari /anime/episode/:slug -> server.qualities[].serverList[].serverId.
+  ```
+}

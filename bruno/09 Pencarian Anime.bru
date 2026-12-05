@@ -1,0 +1,30 @@
+meta {
+  name: Pencarian Anime
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/anime/search/:keyword
+  body: none
+  auth: none
+}
+
+params:path {
+  keyword: boruto
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Cari anime berdasarkan kata kunci.
+
+  `GET /anime/search/:keyword`
+
+  ```
+  data.animeList[]: title, poster, status, score, animeId, href, genreList[]
+  ```
+}

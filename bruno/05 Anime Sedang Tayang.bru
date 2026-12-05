@@ -1,0 +1,31 @@
+meta {
+  name: Anime Sedang Tayang
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/anime/ongoing-anime?page=1
+  body: none
+  auth: none
+}
+
+params:query {
+  page: 1
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Daftar anime yang sedang tayang (ongoing).
+
+  `GET /anime/ongoing-anime`
+
+  ```
+  data.animeList[]: title, poster, episodes, releaseDay, latestReleaseDate, animeId, href
+  pagination: terisi
+  ```
+}

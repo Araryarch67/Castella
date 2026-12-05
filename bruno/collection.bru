@@ -1,0 +1,33 @@
+docs {
+  # Otakudesu API
+
+  Base URL: `{{baseUrl}}` (pilih environment **Production**).
+  Semua endpoint `GET`, tanpa auth.
+
+  ## Bentuk respons
+
+  ```json
+  {
+    "status": "success",
+    "creator": "Sanka Vollerei",
+    "statusCode": 200,
+    "statusMessage": "OK",
+    "message": "",
+    "ok": true,
+    "data": { },
+    "pagination": null
+  }
+  ```
+
+  - Data tidak ditemukan: HTTP 500, `"message": "data tidak ditemukan"`, `data: null`.
+  - Endpoint berhalaman mengisi `pagination`:
+    `{ currentPage, hasPrevPage, prevPage, hasNextPage, nextPage, totalPages }`.
+  - `animeId`, `episodeId`, `genreId`, `serverId` adalah slug untuk endpoint lain.
+
+  ## Alur nonton
+
+  1. `/anime/home` atau `/anime/search/:keyword` -> ambil `animeId`
+  2. `/anime/anime/:slug` -> `episodeList[].episodeId`
+  3. `/anime/episode/:slug` -> `defaultStreamingUrl`, atau pilih `server.qualities[].serverList[].serverId`
+  4. `/anime/server/:serverId` -> `data.url` (URL embed)
+}

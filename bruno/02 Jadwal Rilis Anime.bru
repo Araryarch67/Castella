@@ -1,0 +1,27 @@
+meta {
+  name: Jadwal Rilis Anime
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/anime/schedule
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Jadwal rilis anime per hari.
+
+  `GET /anime/schedule`
+
+  ```
+  data[]: day, anime_list[] { title, slug, url, poster }
+  Catatan: field di sini snake_case (anime_list, slug), beda dari endpoint lain.
+  ```
+}
