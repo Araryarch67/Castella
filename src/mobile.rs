@@ -506,6 +506,48 @@ pub fn bottom_sheet(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut Ui)) ->
     open
 }
 
+/// M3 basic dialog: scrim, then a centred `surface_container_high` card with 28dp corners, a
+/// hero icon, centred headline, supporting text and right-aligned text-button actions.
+/// Returns `Some(true)` for `confirm`, `Some(false)` for `dismiss` (also scrim tap or Escape),
+/// `None` while still open.
+pub fn alert_dialog(ctx: &egui::Context, id: &str, icon: Icon, title: &str, body: &str, dismiss: &str, confirm: &str) -> Option<bool> {
+    let screen = ctx.content_rect();
+    let mut result = ctx.input(|i| i.key_pressed(egui::Key::Escape)).then_some(false);
+    egui::Area::new(egui::Id::unique((id, "scrim"))).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        let r = ui.allocate_rect(screen, Sense::click());
+        ui.painter().rect_filled(screen, 0, Color32::from_black_alpha(140));
+        if r.clicked() {
+            result = Some(false);
+        }
+    });
+    let width = (screen.width() - 48.0).clamp(280.0, 400.0);
+    egui::Area::new(egui::Id::unique((id, "dialog"))).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+        let s = M3Theme::scheme(ui);
+        egui::Frame::new().fill(c(s.surface_container_high)).corner_radius(shape::EXTRA_LARGE).inner_margin(Margin::same(24)).show(ui, |ui| {
+            let inner = width - 48.0;
+            ui.set_width(inner);
+            ui.spacing_mut().item_spacing.y = 16.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::new(inner, 24.0), Sense::hover());
+            paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(24.0)), icon, c(s.secondary));
+            ui.vertical_centered(|ui| {
+                ui.add(Label::new(RichText::new(title).text_style(type_style("headlineSmall")).color(c(s.on_surface))).halign(egui::Align::Center).wrap());
+            });
+            ui.add(Label::new(RichText::new(body).text_style(type_style("bodyMedium")).color(c(s.on_surface_variant))).wrap());
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if crate::widgets::button(ui, crate::widgets::ButtonKind::Text, confirm).clicked() {
+                    result = Some(true);
+                }
+                if crate::widgets::button(ui, crate::widgets::ButtonKind::Text, dismiss).clicked() {
+                    result = Some(false);
+                }
+            });
+        });
+    });
+    result
+}
+
 /// One-line or two-line choice row for a sheet or menu: 24dp side padding, a trailing check when selected.
 pub fn choice_row(ui: &mut Ui, title: &str, subtitle: Option<&str>, selected: bool) -> Response {
     let s = M3Theme::scheme(ui);
@@ -571,4 +613,44 @@ pub fn grain(ui: &Ui, rect: Rect) {
     let scale = ui.ctx().pixels_per_point() / N as f32;
     let uv = Rect::from_min_size(egui::pos2(0.0, 0.0), rect.size() * scale);
     ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
+}
+
+/// Compact desktop navigation rail: icons only (label as a tooltip) on a rounded surface panel
+/// filling `ui.max_rect()`. The last `pinned` items sit at the bottom (e.g. profile or settings).
+/// A 48dp indicator slides to the selected item. Returns the tapped index.
+pub fn navigation_rail(ui: &mut Ui, selected: usize, items: &[(Icon, &str)], pinned: usize) -> Option<usize> {
+    let s = M3Theme::scheme(ui);
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, shape::MEDIUM, c(s.surface_container_low));
+    let cx = rect.center().x;
+    let step = 60.0;
+    let split = items.len().saturating_sub(pinned);
+    let centre = |i: usize| {
+        let y = if i < split { rect.top() + 36.0 + i as f32 * step } else { rect.bottom() - 36.0 - (items.len() - 1 - i) as f32 * step };
+        egui::pos2(cx, y)
+    };
+    // The indicator glides between item centres, also across the gap to the pinned group.
+    let at = centre(selected.min(items.len().saturating_sub(1)));
+    let id = ui.scope_id().with("rail-indicator");
+    let y = ui.ctx().animate_value_with_time(id, at.y, 0.3);
+    // Four-petal clover indicator; it turns a quarter while gliding so the petals read as motion.
+    let turn = (y - at.y) / step * std::f32::consts::FRAC_PI_4;
+    crate::widgets::paint_morph_shape(ui.painter(), Rect::from_center_size(egui::pos2(cx, y), Vec2::splat(54.0)), crate::widgets::shapes::CLOVER_4, crate::widgets::shapes::CLOVER_4, 0.0, turn, c(s.secondary_container));
+    let mut tapped = None;
+    for (i, (icon, label)) in items.iter().enumerate() {
+        let p = centre(i);
+        let cell = Rect::from_center_size(p, Vec2::splat(48.0));
+        let resp = ui.interact(cell, ui.scope_id().with(("rail", i)), Sense::click()).on_hover_text(*label);
+        if layer(&resp) > 0.0 {
+            let clover = crate::widgets::shapes::CLOVER_4;
+            crate::widgets::paint_morph_shape(ui.painter(), Rect::from_center_size(p, Vec2::splat(54.0)), clover, clover, 0.0, 0.0, c(s.on_surface).gamma_multiply(layer(&resp)));
+        }
+        let cover = (1.0 - (y - p.y).abs() / step).clamp(0.0, 1.0);
+        let fg = c(s.on_surface_variant).lerp_to_gamma(c(s.on_secondary_container), cover);
+        paint_icon(ui.painter(), Rect::from_center_size(p, Vec2::splat(24.0)), *icon, fg);
+        if resp.clicked() {
+            tapped = Some(i);
+        }
+    }
+    tapped
 }

@@ -439,5 +439,7 @@ pub fn paint_morph_shape(p: &egui::Painter, rect: egui::Rect, a: (f32, f32), b: 
 pub mod shapes {
     pub const FLOWER: (f32, f32) = (6.0, 0.11);
     pub const COOKIE_4: (f32, f32) = (4.0, 0.07);
+    /// Four clear petals, M3 Expressive "clover".
+    pub const CLOVER_4: (f32, f32) = (4.0, 0.16);
     pub const COOKIE_6: (f32, f32) = (6.0, 0.05);
 }
