@@ -10,16 +10,18 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 mod anime;
 mod comic;
+mod donghua;
 mod http;
 mod images;
 mod providers;
+mod samehadaku;
 mod stream;
 
 pub use anime::*;
 pub use comic::*;
 pub use http::*;
 pub use images::*;
-pub(crate) use providers::*;
+pub use providers::*;
 pub use stream::*;
 
 #[cfg(test)]
@@ -68,6 +70,7 @@ mod tests {
         assert_eq!(find_mp4(html).as_deref(), Some("https://cdn.odcloud.net/anime/RMSK--09_720p.mp4"));
         assert_eq!(find_mp4("<video src='https://a.org/v.mp4?t=1'></video>").as_deref(), Some("https://a.org/v.mp4?t=1"));
         assert_eq!(find_mp4("no video here"), None);
+        assert_eq!(find_mp4(r#"{"url":"https:\/\/cdn.rumble.cloud\/v\/a.mp4"}"#).as_deref(), Some("https://cdn.rumble.cloud/v/a.mp4"));
     }
 
     #[test]

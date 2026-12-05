@@ -12,12 +12,17 @@ pub(crate) fn find_mp4(html: &str) -> Option<String> {
     html.match_indices(".mp4").find_map(|(i, _)| {
         let start = html[..i].rfind(['"', '\'', ' ', '(', '='])? + 1;
         let end = i + html[i..].find(['"', '\'', ' ', ')', '<']).unwrap_or(html.len() - i);
-        let url = &html[start..end];
-        url.starts_with("http").then(|| url.to_owned())
+        // JSON-escaped links ("https:\/\/cdn...mp4", Rumble) are unescaped.
+        let url = html[start..end].replace(r"\/", "/");
+        url.starts_with("http").then_some(url)
     })
 }
 
 pub(crate) fn mp4_from_embed(embed: &str) -> Option<String> {
+    // Some servers (Samehadaku "Premium") hand out the file itself; fetching it would download the video.
+    if embed.split('?').next().is_some_and(|p| p.ends_with(".mp4")) {
+        return Some(embed.to_owned());
+    }
     let html = agent().get(embed).header("User-Agent", "Mozilla/5.0").call().ok()?.body_mut().read_to_string().ok()?;
     find_mp4(&html)
 }
@@ -35,7 +40,12 @@ pub fn embed_name(embed: &str) -> String {
 /// every quality from best to worst. Each MP4 found is passed to `accept` (e.g. a probe); the
 /// first it accepts wins, so one dead CDN link falls through to the next server. Returns the URL,
 /// its embed page, a label for the server used ("720p - odstream") and `accept`'s value.
-pub fn resolve_stream<T>(ep: &EpisodeDetail, quality: Option<usize>, server: Option<usize>, mut accept: impl FnMut(&str) -> Option<T>) -> Result<(String, String, String, T), String> {
+pub fn resolve_stream<T>(
+    ep: &EpisodeDetail,
+    quality: Option<usize>,
+    server: Option<usize>,
+    mut accept: impl FnMut(&str) -> Option<T>,
+) -> Result<(String, String, String, T), String> {
     let mut last_embed = ep.default_streaming_url.clone().unwrap_or_default();
     let mut found_any = false;
     let mut try_embed = |embed: &str, found_any: &mut bool| -> Option<(String, T)> {
@@ -59,10 +69,13 @@ pub fn resolve_stream<T>(ep: &EpisodeDetail, quality: Option<usize>, server: Opt
             _ => q.server_list.iter().collect(),
         };
         for s in servers {
-            let Ok(embed) = get_json::<Envelope<EmbedUrl>>(&format!("/anime/server/{}", s.server_id)) else {
-                continue;
+            last_embed = match &s.url {
+                Some(u) => u.clone(),
+                None => match get_json::<Envelope<EmbedUrl>>(&format!("{}/server/{}", anime_source().prefix(), s.server_id)) {
+                    Ok(e) => e.data.url,
+                    Err(_) => continue,
+                },
             };
-            last_embed = embed.data.url;
             if let Some((url, v)) = try_embed(&last_embed, &mut found_any) {
                 let label = format!("{} - {}", q.title, s.title.trim());
                 return Ok((url, last_embed, label, v));
@@ -74,4 +87,15 @@ pub fn resolve_stream<T>(ep: &EpisodeDetail, quality: Option<usize>, server: Opt
         "{why}
 {last_embed}"
     ))
+}
+
+/// Episode for providers that list embed URLs directly: one "Stream" quality holding every
+/// (name, url) pair, so `resolve_stream` tries them in order like any server list.
+pub(crate) fn embeds_episode(embeds: Vec<(String, String)>, next: Option<String>) -> EpisodeDetail {
+    let server_list = embeds.into_iter().map(|(title, url)| Server { title, server_id: String::new(), url: Some(url) }).collect();
+    EpisodeDetail {
+        default_streaming_url: None,
+        server: Servers { qualities: vec![Quality { title: "Stream".to_owned(), server_list }] },
+        next_episode: next.map(|episode_id| EpisodeRef { episode_id }),
+    }
 }

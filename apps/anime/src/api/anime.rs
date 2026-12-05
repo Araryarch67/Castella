@@ -1,6 +1,8 @@
-//! Otakudesu (`/anime/*`) types and endpoints.
+//! Anime types and endpoints. Calls go to the selected provider (`anime_source`); Otakudesu
+//! is served from here, other providers map their own JSON in their adapter module.
 
 use super::*;
+use serde_json::Value;
 
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +29,7 @@ pub(crate) struct Genres {
     pub(crate) genre_list: Vec<Genre>,
 }
 
-/// Anime whose title matches `query` (Otakudesu search).
+/// Anime whose title matches `query`.
 pub fn search_anime(query: &str) -> Result<Vec<Anime>, String> {
     let q: String = query
         .trim()
@@ -42,16 +44,28 @@ pub fn search_anime(query: &str) -> Result<Vec<Anime>, String> {
             }
         })
         .collect();
-    Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/search/{q}"))?.data.anime_list)
+    match anime_source() {
+        AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/search/{q}"))?.data.anime_list),
+        AnimeSource::Samehadaku => samehadaku::search(&q),
+        AnimeSource::Donghua => donghua::search(&q),
+    }
 }
 
 /// First page of anime in a genre (`genre_id` from [`fetch_genres`], e.g. "action").
 pub fn genre_anime(genre_id: &str) -> Result<Vec<Anime>, String> {
-    Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/genre/{genre_id}?page=1"))?.data.anime_list)
+    match anime_source() {
+        AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/genre/{genre_id}?page=1"))?.data.anime_list),
+        AnimeSource::Samehadaku => samehadaku::genre(genre_id),
+        AnimeSource::Donghua => donghua::genre(genre_id),
+    }
 }
 
 pub fn fetch_genres() -> Result<Vec<Genre>, String> {
-    Ok(get_json::<Envelope<Genres>>("/anime/genre")?.data.genre_list)
+    match anime_source() {
+        AnimeSource::Otakudesu => Ok(get_json::<Envelope<Genres>>("/anime/genre")?.data.genre_list),
+        AnimeSource::Samehadaku => samehadaku::genres(),
+        AnimeSource::Donghua => donghua::genres(),
+    }
 }
 
 pub struct Home {
@@ -78,13 +92,16 @@ pub(crate) struct Comics {
 }
 
 pub fn fetch_home() -> Result<Home, String> {
-    let anime: Envelope<AnimeHome> = get_json("/anime/home")?;
+    let (ongoing, completed) = match anime_source() {
+        AnimeSource::Otakudesu => {
+            let anime: Envelope<AnimeHome> = get_json("/anime/home")?;
+            (anime.data.ongoing.anime_list, anime.data.completed.anime_list)
+        }
+        AnimeSource::Samehadaku => samehadaku::home()?,
+        AnimeSource::Donghua => donghua::home()?,
+    };
     let manga: Comics = get_json("/comic/populer")?;
-    Ok(Home {
-        ongoing: anime.data.ongoing.anime_list,
-        completed: anime.data.completed.anime_list,
-        manga: manga.comics.into_iter().map(|c| Comic { image: full_size_komiku(&c.image), ..c }).collect(),
-    })
+    Ok(Home { ongoing, completed, manga: manga.comics.into_iter().map(|c| Comic { image: full_size_komiku(&c.image), ..c }).collect() })
 }
 
 #[derive(Deserialize, Clone)]
@@ -131,7 +148,11 @@ pub struct AnimeDetail {
 }
 
 pub fn fetch_anime(id: &str) -> Result<AnimeDetail, String> {
-    Ok(get_json::<Envelope<AnimeDetail>>(&format!("/anime/anime/{id}"))?.data)
+    match anime_source() {
+        AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeDetail>>(&format!("/anime/anime/{id}"))?.data),
+        AnimeSource::Samehadaku => samehadaku::anime(id),
+        AnimeSource::Donghua => donghua::anime(id),
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -140,7 +161,11 @@ pub struct Server {
     /// Host name as the site labels it ("odstream", "filedon", ...); may carry stray spaces.
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub server_id: String,
+    /// Embed URL given up front (providers without a `/server/:id` lookup).
+    #[serde(skip)]
+    pub url: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -172,5 +197,31 @@ pub struct EpisodeDetail {
 }
 
 pub fn fetch_episode(id: &str) -> Result<EpisodeDetail, String> {
-    Ok(get_json::<Envelope<EpisodeDetail>>(&format!("/anime/episode/{id}"))?.data)
+    match anime_source() {
+        AnimeSource::Donghua => donghua::episode(id),
+        // Otakudesu and Samehadaku share the episode and server shape.
+        src => Ok(get_json::<Envelope<EpisodeDetail>>(&format!("{}/episode/{id}", src.prefix()))?.data),
+    }
+}
+
+// Loose parsers shared by the provider adapters, which disagree on JSON types.
+
+/// Number from a JSON number or a string like "10" / "Ep 02".
+pub(crate) fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.split(|c: char| !(c.is_ascii_digit() || c == '.')).find(|t| !t.is_empty()).and_then(|t| t.parse().ok()),
+        _ => None,
+    }
+}
+
+/// Score text from "6.59" with a leading star, or from `{"value": "8.11"}`.
+pub(crate) fn score(v: &Value) -> Option<String> {
+    let s = match v {
+        Value::String(s) => s.as_str(),
+        Value::Object(o) => o.get("value")?.as_str()?,
+        _ => return None,
+    };
+    let s = s.trim_start_matches(|c: char| !c.is_ascii_digit()).trim();
+    (!s.is_empty()).then(|| s.to_owned())
 }

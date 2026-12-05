@@ -1,24 +1,54 @@
-//! Content providers: where anime and manga come from. Each provider is one API with its own
-//! request style; the Sanka Vollerei scrapers are the first anime and the first manga provider.
+//! Content providers: where anime and manga come from. All are Sanka Vollerei scrapers under
+//! one base URL, but each site answers in its own JSON shape, so every anime provider has an
+//! adapter that maps it onto the app's types (`Anime`, `AnimeDetail`, `EpisodeDetail`, ...).
+
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::BASE;
 
-pub(crate) struct Provider {
-    /// Site the content is scraped from, as users know it.
-    pub(crate) name: &'static str,
-    /// The API serving it.
-    pub(crate) api: &'static str,
-    pub(crate) base: &'static str,
-    /// Path prefix of this provider's endpoints under `base`.
-    pub(crate) path: &'static str,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AnimeSource {
+    Otakudesu,
+    Samehadaku,
+    Donghua,
 }
 
-impl Provider {
-    pub(crate) fn endpoint(&self) -> String {
-        format!("{}{}", self.base, self.path)
+impl AnimeSource {
+    pub const ALL: [AnimeSource; 3] = [AnimeSource::Otakudesu, AnimeSource::Samehadaku, AnimeSource::Donghua];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AnimeSource::Otakudesu => "Otakudesu",
+            AnimeSource::Samehadaku => "Samehadaku",
+            AnimeSource::Donghua => "Anichin (Donghua)",
+        }
+    }
+
+    /// Path prefix of this provider's endpoints under `BASE`.
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            AnimeSource::Otakudesu => "/anime",
+            AnimeSource::Samehadaku => "/anime/samehadaku",
+            AnimeSource::Donghua => "/anime/donghua",
+        }
+    }
+
+    pub fn endpoint(self) -> String {
+        format!("{BASE}{}", self.prefix())
     }
 }
 
-pub(crate) const ANIME_PROVIDERS: &[Provider] = &[Provider { name: "Otakudesu", api: "Sanka Vollerei", base: BASE, path: "/anime" }];
+static ANIME: AtomicU8 = AtomicU8::new(0);
 
-pub(crate) const MANGA_PROVIDERS: &[Provider] = &[Provider { name: "Komiku", api: "Sanka Vollerei", base: BASE, path: "/comic" }];
+/// The anime provider every `api` call goes to.
+pub fn anime_source() -> AnimeSource {
+    AnimeSource::ALL.get(ANIME.load(Ordering::Relaxed) as usize).copied().unwrap_or(AnimeSource::Otakudesu)
+}
+
+pub fn set_anime_source(s: AnimeSource) {
+    let i = AnimeSource::ALL.iter().position(|x| *x == s).unwrap_or(0);
+    ANIME.store(i as u8, Ordering::Relaxed);
+}
+
+/// Manga has one provider so far, so it is only listed.
+pub const MANGA_PROVIDER: (&str, &str) = ("Komiku", "/comic");

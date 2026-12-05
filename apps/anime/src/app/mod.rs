@@ -61,6 +61,8 @@ pub(crate) struct App {
     mini_menu: bool,
     /// A chapter the user wants to read while anime is playing, waiting on the dialog.
     read_pending: Option<reader::Reader>,
+    /// Settings section opened from the Pengaturan menu.
+    settings_sub: Option<settings::Sub>,
     presence: presence::Presence,
     /// Which page was on screen last frame, to settle layout before showing a new one.
     route: u64,
@@ -103,6 +105,7 @@ impl App {
             player_open: false,
             mini_menu: false,
             read_pending: None,
+            settings_sub: None,
             presence: presence::Presence::start(),
             route: 0,
             tab_from: 0,
@@ -159,7 +162,8 @@ impl eframe::App for App {
         }
         // Custom window chrome, hidden while the player is fullscreen.
         if !self.player.as_ref().is_some_and(|p| self.player_open && p.is_fullscreen()) {
-            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some();
+            let settings_sub = self.settings_sub.filter(|_| self.tab == 3);
+            let can_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some() || settings_sub.is_some();
             let page = if self.player_open {
                 "Pemutar"
             } else if self.reader.is_some() {
@@ -168,6 +172,8 @@ impl eframe::App for App {
                 "Manga"
             } else if self.detail.is_some() {
                 "Anime"
+            } else if let Some(sub) = settings_sub {
+                sub.title()
             } else {
                 ["Beranda", "Cari", "Pustaka", "Pengaturan"][self.tab.min(3)]
             };
