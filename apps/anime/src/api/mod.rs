@@ -10,6 +10,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 mod anilist;
 mod anime;
+mod animeheaven;
 mod bacakomik;
 mod comic;
 mod donghua;

@@ -41,7 +41,7 @@ pub(crate) fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
 }
 
 /// A message for people, not developers; the technical cause goes to stderr.
-fn friendly(path: &str, e: ureq::Error) -> String {
+pub(crate) fn friendly(path: &str, e: ureq::Error) -> String {
     eprintln!("{path}: {e}");
     match e {
         ureq::Error::StatusCode(404) => "Konten ini tidak ditemukan di sumbernya.",

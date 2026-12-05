@@ -50,6 +50,7 @@ pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
         AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/search/{q}"))?.data.anime_list),
         AnimeSource::Samehadaku => samehadaku::search(&q, page),
         AnimeSource::Donghua => donghua::search(&q, page),
+        AnimeSource::AnimeHeaven => animeheaven::search(&q, page),
     }
 }
 
@@ -59,6 +60,7 @@ pub fn genre_anime(genre_id: &str, page: u32) -> Result<Vec<Anime>, String> {
         AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeList>>(&format!("/anime/genre/{genre_id}?page={page}"))?.data.anime_list),
         AnimeSource::Samehadaku => samehadaku::genre(genre_id, page),
         AnimeSource::Donghua => donghua::genre(genre_id, page),
+        AnimeSource::AnimeHeaven => animeheaven::genre(genre_id, page),
     }
 }
 
@@ -67,6 +69,7 @@ pub fn fetch_genres() -> Result<Vec<Genre>, String> {
         AnimeSource::Otakudesu => Ok(get_json::<Envelope<Genres>>("/anime/genre")?.data.genre_list),
         AnimeSource::Samehadaku => samehadaku::genres(),
         AnimeSource::Donghua => donghua::genres(),
+        AnimeSource::AnimeHeaven => animeheaven::genres(),
     }
 }
 
@@ -101,6 +104,7 @@ pub fn fetch_home() -> Result<Home, String> {
         }
         AnimeSource::Samehadaku => samehadaku::home()?,
         AnimeSource::Donghua => donghua::home()?,
+        AnimeSource::AnimeHeaven => animeheaven::home()?,
     };
     Ok(Home { ongoing, completed, manga: manga_home()? })
 }
@@ -153,6 +157,7 @@ pub fn fetch_anime(id: &str) -> Result<AnimeDetail, String> {
         AnimeSource::Otakudesu => Ok(get_json::<Envelope<AnimeDetail>>(&format!("/anime/anime/{id}"))?.data),
         AnimeSource::Samehadaku => samehadaku::anime(id),
         AnimeSource::Donghua => donghua::anime(id),
+        AnimeSource::AnimeHeaven => animeheaven::anime(id),
     }
 }
 
@@ -200,6 +205,7 @@ pub struct EpisodeDetail {
 pub fn fetch_episode(id: &str) -> Result<EpisodeDetail, String> {
     match anime_source() {
         AnimeSource::Donghua => donghua::episode(id),
+        AnimeSource::AnimeHeaven => animeheaven::episode(id),
         // Otakudesu and Samehadaku share the episode and server shape.
         src => Ok(get_json::<Envelope<EpisodeDetail>>(&format!("{}/episode/{id}", src.prefix()))?.data),
     }
