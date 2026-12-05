@@ -9,3 +9,6 @@ material-colors = "0.5"
 
 [dev-dependencies]
 eframe = "0.38"
+
+[workspace]
+members = ["apps/anime"]

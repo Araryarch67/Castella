@@ -570,6 +570,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "castella-anime"
+version = "0.1.0"
+dependencies = [
+ "castella",
+ "eframe",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
