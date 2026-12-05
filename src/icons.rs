@@ -19,6 +19,8 @@ pub enum Icon {
     Close,
     ArrowBack,
     Grid,
+    /// Three rows, the list counterpart of `Grid`.
+    List,
     Star,
     Calendar,
     Check,
@@ -102,6 +104,11 @@ pub fn paint_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::ArrowBack => {
             p.line_segment([at(4.5, 12.0), at(20.0, 12.0)], st);
             p.line(pts(&[(11.0, 5.0), (4.0, 12.0), (11.0, 19.0)]), st);
+        }
+        Icon::List => {
+            for y in [6.0, 12.0, 18.0] {
+                p.line_segment([at(4.0, y), at(20.0, y)], st);
+            }
         }
         Icon::Grid => {
             p.rect_stroke(Rect::from_min_max(at(3.5, 3.5), at(20.5, 20.5)), 2.0 * k, st, egui::StrokeKind::Middle);

@@ -436,10 +436,36 @@ pub fn paint_morph_shape(p: &egui::Painter, rect: egui::Rect, a: (f32, f32), b: 
 }
 
 /// M3 Expressive shapes used by [`paint_morph_shape`]: (lobes, depth).
+/// Morphing play/pause glyph: the triangle splits down the middle into two halves that slide
+/// and square off into the pause bars. `m` is 0 for play, 1 for pause; drive it with
+/// `animate_value_with_time` for the transition. `size` is the glyph height.
+pub fn paint_play_pause(p: &egui::Painter, center: egui::Pos2, size: f32, m: f32, color: Color32) {
+    use egui::pos2;
+    let m = m.clamp(0.0, 1.0);
+    // Ease in-out so the halves accelerate apart and settle.
+    let e = m * m * (3.0 - 2.0 * m);
+    let (cx, cy, h) = (center.x, center.y, size / 2.0);
+    let (top, bottom) = (cy - h, cy + h);
+    // Play: triangle nudged right for optical centring, split at the middle of its width.
+    let (ax, bx) = (cx - size * 0.36, cx + size * 0.5);
+    let xm = (ax + bx) / 2.0;
+    let (yt, yb) = (top + h / 2.0, bottom - h / 2.0);
+    let play_l = [pos2(ax, top), pos2(xm, yt), pos2(xm, yb), pos2(ax, bottom)];
+    let play_r = [pos2(xm, yt), pos2(bx, cy), pos2(bx, cy), pos2(xm, yb)];
+    // Pause: two bars.
+    let (w, g) = (size * 0.3, size * 0.22);
+    let pause_l = [pos2(cx - g / 2.0 - w, top), pos2(cx - g / 2.0, top), pos2(cx - g / 2.0, bottom), pos2(cx - g / 2.0 - w, bottom)];
+    let pause_r = [pos2(cx + g / 2.0, top), pos2(cx + g / 2.0 + w, top), pos2(cx + g / 2.0 + w, bottom), pos2(cx + g / 2.0, bottom)];
+    for (a, b) in [(play_l, pause_l), (play_r, pause_r)] {
+        let pts: Vec<egui::Pos2> = a.iter().zip(b).map(|(a, b)| a.lerp(b, e)).collect();
+        p.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+    }
+}
+
 pub mod shapes {
     pub const FLOWER: (f32, f32) = (6.0, 0.11);
     pub const COOKIE_4: (f32, f32) = (4.0, 0.07);
-    /// Four clear petals, M3 Expressive "clover".
-    pub const CLOVER_4: (f32, f32) = (4.0, 0.16);
+    /// Four petals, M3 Expressive "clover"; rotate 45 degrees for a square with curved-in sides.
+    pub const CLOVER_4: (f32, f32) = (4.0, 0.1);
     pub const COOKIE_6: (f32, f32) = (6.0, 0.05);
 }

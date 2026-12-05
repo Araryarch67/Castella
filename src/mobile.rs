@@ -489,7 +489,12 @@ pub fn bottom_sheet(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut Ui)) ->
         }
     });
     let width = screen.width().min(640.0);
-    egui::Area::new(egui::Id::unique((id, "sheet"))).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, Vec2::ZERO).show(ctx, |ui| {
+    // Dragging the handle pulls the sheet down; let go past a threshold (or flick) to dismiss.
+    let key = egui::Id::unique((id, "sheet-drag"));
+    let mut drag: f32 = ctx.data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let held = ctx.data(|d| d.get_temp::<bool>(key.with("held"))).unwrap_or(false);
+    let shown = if held { drag } else { ctx.animate_value_with_time(key.with("anim"), drag, 0.15) };
+    egui::Area::new(egui::Id::unique((id, "sheet"))).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, shown)).show(ctx, |ui| {
         let s = M3Theme::scheme(ui);
         egui::Frame::new()
             .fill(c(s.surface_container_low))
@@ -498,11 +503,28 @@ pub fn bottom_sheet(ctx: &egui::Context, id: &str, add: impl FnOnce(&mut Ui)) ->
             .show(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let (r, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
-                ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::new(32.0, 4.0)), shape::FULL, c(s.on_surface_variant).gamma_multiply(0.4));
+                let (r, handle) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::drag());
+                let grip = if handle.hovered() || handle.dragged() { 0.7 } else { 0.4 };
+                ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::new(32.0, 4.0)), shape::FULL, c(s.on_surface_variant).gamma_multiply(grip));
+                if handle.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    drag = (drag + handle.drag_delta().y).max(0.0);
+                } else if handle.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                if handle.drag_stopped() {
+                    let flick = ui.ctx().input(|i| i.pointer.velocity().y) > 800.0;
+                    if drag > 96.0 || flick {
+                        open = false;
+                    }
+                    drag = 0.0;
+                }
+                ui.ctx().data_mut(|d| d.insert_temp(key.with("held"), handle.dragged()));
                 add(ui);
             });
     });
+    // Start from rest next time the sheet opens.
+    ctx.data_mut(|d| d.insert_temp(key, if open { drag } else { 0.0 }));
     open
 }
 
@@ -633,8 +655,9 @@ pub fn navigation_rail(ui: &mut Ui, selected: usize, items: &[(Icon, &str)], pin
     let at = centre(selected.min(items.len().saturating_sub(1)));
     let id = ui.scope_id().with("rail-indicator");
     let y = ui.ctx().animate_value_with_time(id, at.y, 0.3);
-    // Four-petal clover indicator; it turns a quarter while gliding so the petals read as motion.
-    let turn = (y - at.y) / step * std::f32::consts::FRAC_PI_4;
+    // Squarish clover: petals sit in the corners (45 degrees), so it reads as a square with softly
+    // curved-in sides. It turns a little while gliding so the motion reads.
+    let turn = std::f32::consts::FRAC_PI_4 + (y - at.y) / step * std::f32::consts::FRAC_PI_4;
     crate::widgets::paint_morph_shape(ui.painter(), Rect::from_center_size(egui::pos2(cx, y), Vec2::splat(54.0)), crate::widgets::shapes::CLOVER_4, crate::widgets::shapes::CLOVER_4, 0.0, turn, c(s.secondary_container));
     let mut tapped = None;
     for (i, (icon, label)) in items.iter().enumerate() {
@@ -643,7 +666,7 @@ pub fn navigation_rail(ui: &mut Ui, selected: usize, items: &[(Icon, &str)], pin
         let resp = ui.interact(cell, ui.scope_id().with(("rail", i)), Sense::click()).on_hover_text(*label);
         if layer(&resp) > 0.0 {
             let clover = crate::widgets::shapes::CLOVER_4;
-            crate::widgets::paint_morph_shape(ui.painter(), Rect::from_center_size(p, Vec2::splat(54.0)), clover, clover, 0.0, 0.0, c(s.on_surface).gamma_multiply(layer(&resp)));
+            crate::widgets::paint_morph_shape(ui.painter(), Rect::from_center_size(p, Vec2::splat(54.0)), clover, clover, 0.0, std::f32::consts::FRAC_PI_4, c(s.on_surface).gamma_multiply(layer(&resp)));
         }
         let cover = (1.0 - (y - p.y).abs() / step).clamp(0.0, 1.0);
         let fg = c(s.on_surface_variant).lerp_to_gamma(c(s.on_secondary_container), cover);
