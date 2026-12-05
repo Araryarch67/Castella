@@ -9,6 +9,9 @@ use crate::api::{self, Anime, AnimeDetail, Episode, Slot};
 pub struct Detail {
     pub anime: Anime,
     job: Slot<AnimeDetail>,
+    anilist_job: Slot<api::AniList>,
+    /// AniList match for the title, once found: cover, score and the next airing episode.
+    pub anilist: Option<api::AniList>,
     pub data: Option<AnimeDetail>,
     error: Option<String>,
     grid: bool,
@@ -25,8 +28,19 @@ pub enum Action {
 
 impl Detail {
     pub fn open(ctx: &egui::Context, anime: Anime) -> Self {
-        let id = anime.anime_id.clone();
-        Self { job: api::spawn(ctx, move || api::fetch_anime(&id)), anime, data: None, error: None, grid: false, oldest_first: false, expanded: false, filter: Default::default() }
+        let (id, title) = (anime.anime_id.clone(), anime.title.clone());
+        Self {
+            job: api::spawn(ctx, move || api::fetch_anime(&id)),
+            anilist_job: api::spawn(ctx, move || api::fetch_anilist(&title)),
+            anilist: None,
+            anime,
+            data: None,
+            error: None,
+            grid: false,
+            oldest_first: false,
+            expanded: false,
+            filter: Default::default(),
+        }
     }
 
     fn poll(&mut self) {
@@ -35,6 +49,15 @@ impl Detail {
             Some(Err(e)) => self.error = Some(e),
             None => {}
         }
+        // No AniList match is fine: the page just keeps the source's own data.
+        if let Some(Ok(a)) = self.anilist_job.lock().ok().and_then(|mut s| s.take()) {
+            self.anilist = Some(a);
+        }
+    }
+
+    /// AniList's large cover, sharper than the source poster.
+    pub fn cover_url(&self) -> Option<&str> {
+        self.anilist.as_ref()?.cover_image.extra_large.as_deref()
     }
 
     /// Tall poster-style header on phones, a wide banner on desktop.
@@ -129,8 +152,10 @@ impl Detail {
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            if !d.score.is_empty() {
-                score(ui, &d.score);
+            match (d.score.is_empty(), self.anilist.as_ref().and_then(api::AniList::score)) {
+                (false, _) => score(ui, &d.score),
+                (true, Some(a)) => score(ui, &a),
+                _ => {}
             }
             for t in [&d.studios, &d.aired, &d.kind] {
                 if !t.is_empty() {
@@ -187,10 +212,16 @@ impl Detail {
         let day = self.anime.release_day.as_deref().filter(|d| !d.is_empty());
         let status = self.data.as_ref().map(|d| d.status.as_str()).unwrap_or("");
         let (head, sub) = match (day, status) {
-            (Some(day), _) => (format!("Update setiap {day}"), if status == "Completed" { "Sudah tamat" } else { "Sedang tayang" }),
-            (None, "Completed") => ("Sudah tamat".to_owned(), "Semua episode tersedia"),
-            (None, "Ongoing") => ("Sedang tayang".to_owned(), "Episode baru tiap minggu"),
+            (Some(day), _) => (format!("Update setiap {day}"), if status == "Completed" { "Sudah tamat" } else { "Sedang tayang" }.to_owned()),
+            (None, "Completed") => ("Sudah tamat".to_owned(), "Semua episode tersedia".to_owned()),
+            (None, "Ongoing") => ("Sedang tayang".to_owned(), "Episode baru tiap minggu".to_owned()),
             _ => return,
+        };
+        // AniList knows when the next episode airs in Japan; subbed releases follow later.
+        let next = self.anilist.as_ref().and_then(|a| a.next_airing_episode.as_ref()).map(|n| (n.episode, n.airing_at - crate::presence::unix_now())).filter(|(_, left)| *left > 0);
+        let (head, sub) = match next {
+            Some((ep, left)) => (format!("Episode {ep} tayang dalam {}", api::countdown(left)), head),
+            None => (head, sub),
         };
         let p = ui.painter();
         p.rect(r, shape::LARGE_INCREASED, Color32::from_black_alpha(170), Stroke::new(1.0, c(s.outline_variant)), egui::StrokeKind::Inside);

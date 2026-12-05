@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions, load::SizedTexture};
 use serde::{Deserialize, de::DeserializeOwned};
 
+mod anilist;
 mod anime;
 mod bacakomik;
 mod comic;
@@ -21,6 +22,7 @@ mod sakuranovel;
 mod samehadaku;
 mod stream;
 
+pub use anilist::*;
 pub use anime::*;
 pub use comic::*;
 pub use http::*;

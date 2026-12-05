@@ -122,7 +122,8 @@ impl App {
         let ctx = ui.ctx().clone();
         let top = ui.available_rect_before_wrap().top();
         let Some(d) = &mut self.detail else { return };
-        let art = self.images.get(&ctx, &d.anime.poster);
+        // The AniList cover while it loads falls back to the source poster.
+        let art = d.cover_url().and_then(|u| self.images.get(&ctx, u)).or_else(|| self.images.get(&ctx, &d.anime.poster));
         let out = egui::CentralPanel::default()
             .frame(frame)
             .show(ui, |ui| {
