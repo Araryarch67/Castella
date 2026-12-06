@@ -24,7 +24,19 @@ pub(crate) fn mp4_from_embed(embed: &str) -> Option<String> {
         return Some(embed.to_owned());
     }
     let html = agent().get(embed).header("User-Agent", "Mozilla/5.0").call().ok()?.body_mut().read_to_string().ok()?;
-    find_mp4(&html)
+    find_mp4(&html).or_else(|| find_blogger(&html))
+}
+
+/// Blogger video embeds (`blogger.com/video.g`) list googlevideo MP4s as JSON-escaped strings
+/// between `&quot;`; itag 22 is 720p, 18 is 360p. Playing them needs Blogger as the referer.
+pub(crate) fn find_blogger(html: &str) -> Option<String> {
+    let html = html.replace(r"\u003d", "=").replace(r"\u0026", "&");
+    let urls: Vec<&str> = html
+        .split("&quot;")
+        .map(|s| s.trim_end_matches('\\'))
+        .filter(|s| s.starts_with("https://") && s.contains(".googlevideo.com/videoplayback") && !s.contains('\\'))
+        .collect();
+    urls.iter().find(|u| u.contains("itag=22")).or(urls.first()).map(|u| (*u).to_owned())
 }
 
 /// Last path segment of an embed URL ("odcdn" for `.../dstream/odcdn/?id=...`), to name the

@@ -14,10 +14,12 @@ mod animeheaven;
 mod bacakomik;
 mod comic;
 mod donghua;
+mod html;
 mod http;
 mod images;
 mod komikindo;
 mod kusonime;
+mod oploverz;
 mod providers;
 mod sakuranovel;
 mod samehadaku;
@@ -80,6 +82,13 @@ mod tests {
         assert_eq!(find_mp4("<video src='https://a.org/v.mp4?t=1'></video>").as_deref(), Some("https://a.org/v.mp4?t=1"));
         assert_eq!(find_mp4("no video here"), None);
         assert_eq!(find_mp4(r#"{"url":"https:\/\/cdn.rumble.cloud\/v\/a.mp4"}"#).as_deref(), Some("https://cdn.rumble.cloud/v/a.mp4"));
+    }
+
+    #[test]
+    fn finds_720p_in_blogger_embed() {
+        let html = r#"[[&quot;https://rr3.googlevideo.com/videoplayback?expire\u003d1\u0026itag\u003d18&quot;,[&quot;https://rr3.googlevideo.com/videoplayback?expire\u003d1\u0026itag\u003d22&quot;,:\&quot;https://rr3.googlevideo.com/videoplayback?x\\u003d1\&quot;"#;
+        assert_eq!(find_blogger(html).as_deref(), Some("https://rr3.googlevideo.com/videoplayback?expire=1&itag=22"));
+        assert_eq!(find_blogger("no video"), None);
     }
 
     #[test]

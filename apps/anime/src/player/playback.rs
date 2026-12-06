@@ -29,6 +29,11 @@ fn input_opts(url: &str) -> &'static [&'static str] {
     if url.starts_with("http") { &HTTP_IN } else { &[] }
 }
 
+/// googlevideo links from Blogger embeds answer 403 unless Blogger is the referer.
+fn referer(url: &str) -> &'static [&'static str] {
+    if url.contains(".googlevideo.com/") { &["-referer", "https://www.blogger.com/"] } else { &[] }
+}
+
 pub(crate) fn ffmpeg_installed() -> bool {
     command("ffprobe").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
@@ -37,7 +42,9 @@ pub(crate) fn ffmpeg_installed() -> bool {
 pub(crate) fn probe_duration(url: &str) -> Option<f32> {
     (0..2).find_map(|_| {
         let out = command("ffprobe")
-            .args(["-v", "error", "-rw_timeout", "15000000", "-user_agent", "Mozilla/5.0", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", url])
+            .args(["-v", "error", "-rw_timeout", "15000000", "-user_agent", "Mozilla/5.0"])
+            .args(referer(url))
+            .args(["-show_entries", "format=duration", "-of", "default=nw=1:nk=1", url])
             .stdin(Stdio::null())
             .output()
             .ok()?;
@@ -122,6 +129,7 @@ impl Playback {
         let video = command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error"])
             .args(input_opts(&self.url))
+                .args(referer(&self.url))
             .args(["-ss", &ss, "-i", &self.url, "-an", "-vf", &scale, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -185,6 +193,7 @@ impl Playback {
         let decoder = command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error"])
             .args(input_opts(&self.url))
+                .args(referer(&self.url))
             .args(["-ss", &format!("{at:.2}"), "-i", &self.url, "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

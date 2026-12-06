@@ -1,5 +1,5 @@
 //! Content providers: where anime and manga come from. Most are Sanka Vollerei scrapers under
-//! one base URL, each answering in its own JSON shape; AnimeHeaven is scraped directly. Every
+//! one base URL, each answering in its own JSON shape; AnimeHeaven and Oploverz are scraped directly. Every
 //! anime provider has an adapter that maps it onto the app's types (`Anime`, `AnimeDetail`, ...).
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -12,10 +12,12 @@ pub enum AnimeSource {
     Samehadaku,
     Donghua,
     AnimeHeaven,
+    Oploverz,
 }
 
 impl AnimeSource {
-    pub const ALL: [AnimeSource; 4] = [AnimeSource::Otakudesu, AnimeSource::Samehadaku, AnimeSource::Donghua, AnimeSource::AnimeHeaven];
+    pub const ALL: [AnimeSource; 5] =
+        [AnimeSource::Otakudesu, AnimeSource::Samehadaku, AnimeSource::Donghua, AnimeSource::AnimeHeaven, AnimeSource::Oploverz];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -23,6 +25,7 @@ impl AnimeSource {
             AnimeSource::Samehadaku => "Samehadaku",
             AnimeSource::Donghua => "Anichin (Donghua)",
             AnimeSource::AnimeHeaven => "AnimeHeaven (English sub)",
+            AnimeSource::Oploverz => "Oploverz",
         }
     }
 
@@ -33,13 +36,14 @@ impl AnimeSource {
             AnimeSource::Samehadaku => "/anime/samehadaku",
             AnimeSource::Donghua => "/anime/donghua",
             // Scraped directly, not through `BASE`; see `endpoint`.
-            AnimeSource::AnimeHeaven => "",
+            AnimeSource::AnimeHeaven | AnimeSource::Oploverz => "",
         }
     }
 
     pub fn endpoint(self) -> String {
         match self {
             AnimeSource::AnimeHeaven => super::animeheaven::SITE.to_owned(),
+            AnimeSource::Oploverz => super::oploverz::SITE.to_owned(),
             s => format!("{BASE}{}", s.prefix()),
         }
     }

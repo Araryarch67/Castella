@@ -51,6 +51,7 @@ pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
         AnimeSource::Samehadaku => samehadaku::search(&q, page),
         AnimeSource::Donghua => donghua::search(&q, page),
         AnimeSource::AnimeHeaven => animeheaven::search(&q, page),
+        AnimeSource::Oploverz => oploverz::search(&q, page),
     }
 }
 
@@ -61,6 +62,7 @@ pub fn genre_anime(genre_id: &str, page: u32) -> Result<Vec<Anime>, String> {
         AnimeSource::Samehadaku => samehadaku::genre(genre_id, page),
         AnimeSource::Donghua => donghua::genre(genre_id, page),
         AnimeSource::AnimeHeaven => animeheaven::genre(genre_id, page),
+        AnimeSource::Oploverz => oploverz::genre(genre_id, page),
     }
 }
 
@@ -70,6 +72,7 @@ pub fn fetch_genres() -> Result<Vec<Genre>, String> {
         AnimeSource::Samehadaku => samehadaku::genres(),
         AnimeSource::Donghua => donghua::genres(),
         AnimeSource::AnimeHeaven => animeheaven::genres(),
+        AnimeSource::Oploverz => oploverz::genres(),
     }
 }
 
@@ -105,6 +108,7 @@ pub fn fetch_home() -> Result<Home, String> {
         AnimeSource::Samehadaku => samehadaku::home()?,
         AnimeSource::Donghua => donghua::home()?,
         AnimeSource::AnimeHeaven => animeheaven::home()?,
+        AnimeSource::Oploverz => oploverz::home()?,
     };
     Ok(Home { ongoing, completed, manga: manga_home()? })
 }
@@ -158,6 +162,7 @@ pub fn fetch_anime(id: &str) -> Result<AnimeDetail, String> {
         AnimeSource::Samehadaku => samehadaku::anime(id),
         AnimeSource::Donghua => donghua::anime(id),
         AnimeSource::AnimeHeaven => animeheaven::anime(id),
+        AnimeSource::Oploverz => oploverz::anime(id),
     }
 }
 
@@ -206,6 +211,7 @@ pub fn fetch_episode(id: &str) -> Result<EpisodeDetail, String> {
     match anime_source() {
         AnimeSource::Donghua => donghua::episode(id),
         AnimeSource::AnimeHeaven => animeheaven::episode(id),
+        AnimeSource::Oploverz => oploverz::episode(id),
         // Otakudesu and Samehadaku share the episode and server shape.
         src => Ok(get_json::<Envelope<EpisodeDetail>>(&format!("{}/episode/{id}", src.prefix()))?.data),
     }

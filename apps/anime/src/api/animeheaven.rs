@@ -2,6 +2,7 @@
 //! directly (HTML, not JSON), subtitles are English, and `gate.php` hands out direct MP4 files.
 //! Episode ids are "{anime id}/{gate key}" so the episode page can find the next episode.
 
+use super::html::{attr, between, decode, text};
 use super::*;
 
 pub(crate) const SITE: &str = "https://animeheaven.me";
@@ -13,65 +14,6 @@ fn page(path: &str, key: Option<&str>) -> Result<String, String> {
         req = req.header("Cookie", format!("key={k}"));
     }
     req.call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| friendly(path, e))
-}
-
-/// Text between the first `start` and the next `end` after it.
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let rest = &s[s.find(start)? + start.len()..];
-    Some(&rest[..rest.find(end)?])
-}
-
-/// Value of attribute `name` in a tag, quoted with ' or ".
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let rest = &tag[tag.find(&format!(" {name}="))? + name.len() + 2..];
-    let q = rest.chars().next().filter(|c| *c == '\'' || *c == '"')?;
-    let rest = &rest[1..];
-    Some(&rest[..rest.find(q)?])
-}
-
-fn decode(s: &str) -> String {
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        let end = rest.find(';').filter(|e| *e <= 8);
-        let ch = end.and_then(|e| match &rest[1..e] {
-            "amp" => Some('&'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            n => n.strip_prefix('#').and_then(|d| d.parse().ok()).and_then(char::from_u32),
-        });
-        match (ch, end) {
-            (Some(c), Some(e)) => {
-                out.push(c);
-                rest = &rest[e + 1..];
-            }
-            _ => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Visible text of an HTML fragment.
-fn text(html: &str) -> String {
-    let mut s = String::new();
-    let mut in_tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            c if !in_tag => s.push(c),
-            _ => {}
-        }
-    }
-    decode(s.split_whitespace().collect::<Vec<_>>().join(" ").as_str())
 }
 
 /// Every poster card (`<a href='anime.php?ID'><img class='coverimg' ...>`) on a listing page.
@@ -161,7 +103,8 @@ pub(crate) fn episode(id: &str) -> Result<EpisodeDetail, String> {
     let mut urls: Vec<String> = Vec::new();
     for src in h.split("<source").skip(1).filter_map(|s| attr(s, "src")) {
         let url = if src.starts_with("//") { format!("https:{src}") } else { src.to_owned() };
-        if url.starts_with("http") && !urls.contains(&url) {
+        // The first <source> is a ~4 s site intro under another hash; real ones carry the episode key.
+        if url.starts_with("http") && url.contains(key) && !urls.contains(&url) {
             urls.push(url);
         }
     }
@@ -208,6 +151,7 @@ mod tests {
         let ep = fetch_episode(&first.episode_id).unwrap();
         assert!(ep.next_episode.is_some());
         let (url, _, label, _) = resolve_stream(&ep, None, None, |_| Some(())).unwrap();
-        assert!(url.contains(".mp4"), "{url} via {label}");
+        let key = first.episode_id.split('/').nth(1).unwrap();
+        assert!(url.contains(".mp4") && url.contains(key), "{url} via {label}");
     }
 }
