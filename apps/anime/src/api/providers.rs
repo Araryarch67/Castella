@@ -1,5 +1,5 @@
 //! Content providers: where anime and manga come from. Most are Sanka Vollerei scrapers under
-//! one base URL, each answering in its own JSON shape; AnimeHeaven and Oploverz are scraped directly. Every
+//! one base URL, each answering in its own JSON shape; AnimeHeaven, Oploverz and Bstation are read directly. Every
 //! anime provider has an adapter that maps it onto the app's types (`Anime`, `AnimeDetail`, ...).
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -13,11 +13,18 @@ pub enum AnimeSource {
     Donghua,
     AnimeHeaven,
     Oploverz,
+    Bstation,
 }
 
 impl AnimeSource {
-    pub const ALL: [AnimeSource; 5] =
-        [AnimeSource::Otakudesu, AnimeSource::Samehadaku, AnimeSource::Donghua, AnimeSource::AnimeHeaven, AnimeSource::Oploverz];
+    pub const ALL: [AnimeSource; 6] = [
+        AnimeSource::Otakudesu,
+        AnimeSource::Samehadaku,
+        AnimeSource::Donghua,
+        AnimeSource::AnimeHeaven,
+        AnimeSource::Oploverz,
+        AnimeSource::Bstation,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -26,6 +33,7 @@ impl AnimeSource {
             AnimeSource::Donghua => "Anichin (Donghua)",
             AnimeSource::AnimeHeaven => "AnimeHeaven (English sub)",
             AnimeSource::Oploverz => "Oploverz",
+            AnimeSource::Bstation => "Bstation",
         }
     }
 
@@ -36,7 +44,7 @@ impl AnimeSource {
             AnimeSource::Samehadaku => "/anime/samehadaku",
             AnimeSource::Donghua => "/anime/donghua",
             // Scraped directly, not through `BASE`; see `endpoint`.
-            AnimeSource::AnimeHeaven | AnimeSource::Oploverz => "",
+            AnimeSource::AnimeHeaven | AnimeSource::Oploverz | AnimeSource::Bstation => "",
         }
     }
 
@@ -44,6 +52,7 @@ impl AnimeSource {
         match self {
             AnimeSource::AnimeHeaven => super::animeheaven::SITE.to_owned(),
             AnimeSource::Oploverz => super::oploverz::SITE.to_owned(),
+            AnimeSource::Bstation => format!("{}/id/anime", super::bstation::SITE),
             s => format!("{BASE}{}", s.prefix()),
         }
     }

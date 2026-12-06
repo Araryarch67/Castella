@@ -10,8 +10,6 @@
 mod overlay;
 mod page;
 mod playback;
-#[cfg(any(target_os = "android", test))]
-mod proxy;
 mod resolve;
 
 use overlay::*;
@@ -45,6 +43,9 @@ pub struct Player {
     detail: Option<EpisodeDetail>,
     pub playback: Option<Playback>,
     url: Option<String>,
+    /// Subtitle for the device player (Android); desktop burns it in through `Playback`.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    subtitle: Option<String>,
     embed: Option<String>,
     error: Option<String>,
     /// 0 = Auto, otherwise 1 + index into the episode's qualities.
@@ -94,6 +95,7 @@ impl Player {
             detail: None,
             playback: None,
             url: None,
+            subtitle: None,
             embed: None,
             error: None,
             quality: 0,
@@ -126,6 +128,7 @@ impl Player {
         self.detail = None;
         self.error = None;
         self.url = None;
+        self.subtitle = None;
         self.embed = None;
         self.quality = 0;
         self.server = None;
@@ -156,11 +159,12 @@ impl Player {
                 self.server_label = Some(r.server);
                 self.detail = Some(r.episode);
                 self.url = Some(r.url.clone());
+                self.subtitle = r.subtitle.clone();
                 #[cfg(target_os = "android")]
                 self.open_external();
                 #[cfg(not(target_os = "android"))]
                 {
-                    let mut pb = Playback::new(r.url, r.duration);
+                    let mut pb = Playback::new(r.url, r.duration, r.subtitle);
                     pb.set_volume(self.volume);
                     pb.start(ctx, self.resume_at);
                     self.playback = Some(pb);
@@ -182,7 +186,7 @@ impl Player {
     #[cfg(target_os = "android")]
     fn open_external(&mut self) {
         if let Some(url) = &self.url
-            && !crate::system::android::open_video(&proxy::playable(url))
+            && !crate::system::android::open_video(&api::playable(url), self.subtitle.as_deref())
         {
             self.error = Some("Tidak ada aplikasi pemutar video. Pasang VLC atau MX Player lalu coba lagi.".to_owned());
         }

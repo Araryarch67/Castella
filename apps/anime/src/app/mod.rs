@@ -101,6 +101,7 @@ pub(crate) type Pager = Arc<dyn Fn(u32) -> Result<Vec<Anime>, String> + Send + S
 impl App {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
+        crate::system::bstation::load();
         M3Theme::with_variant(0x8C4A60, Variant::Monochrome).pure_black().apply(ctx);
         ctx.set_theme(egui::Theme::Dark);
         // Optional start tab as first argument (0 home, 1 search, 2 library, 3 settings).

@@ -48,7 +48,9 @@ pub fn insets() -> Option<[f32; 4]> {
 
 /// Open `url` in the device's video player (VLC, MX Player, the browser...). False when nothing
 /// can play it.
-pub fn open_video(url: &str) -> bool {
+/// Play `url` in the device's video player, with an optional subtitle file URL (read by VLC and
+/// MX Player; other players ignore it).
+pub fn open_video(url: &str, subtitle: Option<&str>) -> bool {
     with_activity(|env, activity| {
         let url = env.new_string(url)?;
         let uri = env.call_static_method(jni_str!("android/net/Uri"), jni_str!("parse"), jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"), &[JValue::Object(&url)])?.l()?;
@@ -61,6 +63,16 @@ pub fn open_video(url: &str) -> bool {
             jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
             &[JValue::Object(&uri), JValue::Object(&mime)],
         )?;
+        if let Some(sub) = subtitle {
+            let sub = env.new_string(sub)?;
+            let put = jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;");
+            let vlc = env.new_string("subtitles_location")?;
+            env.call_method(&intent, jni_str!("putExtra"), put, &[JValue::Object(&vlc), JValue::Object(&sub)])?;
+            let sub_uri = env.call_static_method(jni_str!("android/net/Uri"), jni_str!("parse"), jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"), &[JValue::Object(&sub)])?.l()?;
+            let subs = env.new_object_array(1, jni_str!("android/os/Parcelable"), &sub_uri)?;
+            let mx = env.new_string("subs")?;
+            env.call_method(&intent, jni_str!("putExtra"), jni_sig!("(Ljava/lang/String;[Landroid/os/Parcelable;)Landroid/content/Intent;"), &[JValue::Object(&mx), JValue::Object(&subs)])?;
+        }
         env.call_method(activity, jni_str!("startActivity"), jni_sig!("(Landroid/content/Intent;)V"), &[JValue::Object(&intent)])?;
         Ok(())
     })

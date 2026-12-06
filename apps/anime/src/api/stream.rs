@@ -19,6 +19,9 @@ pub(crate) fn find_mp4(html: &str) -> Option<String> {
 }
 
 pub(crate) fn mp4_from_embed(embed: &str) -> Option<String> {
+    if let Some(ep) = embed.strip_prefix("bstation:") {
+        return bstation::stream(ep);
+    }
     // Some servers (Samehadaku "Premium") hand out the file itself; fetching it would download the video.
     if embed.split('?').next().is_some_and(|p| p.ends_with(".mp4")) {
         return Some(embed.to_owned());

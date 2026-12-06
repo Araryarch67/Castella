@@ -14,6 +14,7 @@ pub struct User<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Sub {
     Providers,
+    Bstation,
     About,
 }
 
@@ -21,6 +22,7 @@ impl Sub {
     pub fn title(self) -> &'static str {
         match self {
             Sub::Providers => "Provider",
+            Sub::Bstation => "Akun Bstation",
             Sub::About => "Tentang",
         }
     }
@@ -41,6 +43,10 @@ pub fn page(ui: &mut Ui, user: &User) -> Option<Sub> {
         if row(ui, Icon::Library, Sub::Providers.title(), &providers, true).clicked() {
             open = Some(Sub::Providers);
         }
+        let account = if crate::api::bstation_logged_in() { "Sudah login" } else { "Belum login - episode Premium terkunci" };
+        if row(ui, Icon::Library, Sub::Bstation.title(), account, true).clicked() {
+            open = Some(Sub::Bstation);
+        }
         if row(ui, Icon::Logo, Sub::About.title(), &version, true).clicked() {
             open = Some(Sub::About);
         }
@@ -56,6 +62,10 @@ pub fn sub_page(ui: &mut Ui, sub: Sub) -> Option<Pick> {
     ui.add_space(12.0);
     match sub {
         Sub::Providers => providers(ui),
+        Sub::Bstation => {
+            bstation(ui);
+            None
+        }
         Sub::About => {
             about(ui);
             None
@@ -144,6 +154,52 @@ fn providers(ui: &mut Ui) -> Option<Pick> {
     label(ui, "Manga");
     let manga = choices(ui, &MangaSource::ALL, manga_source(), MangaSource::name, MangaSource::endpoint).map(Pick::Manga);
     anime.or(manga)
+}
+
+/// The user's own bilibili.tv login, as the `SESSDATA` cookie copied from the browser.
+// shortcut: no in-app WebView, so the cookie is pasted by hand; embed one if pasting proves too fiddly.
+fn bstation(ui: &mut Ui) {
+    let logged_in = crate::api::bstation_logged_in();
+    panel(ui, |ui| {
+        ui.label(RichText::new(if logged_in { "Sudah login" } else { "Belum login" }).text_style(type_style("titleMedium")));
+        hint(ui, "Login membuka episode Premium dan kualitas di atas 480p. Login di browser, lalu salin nilai cookie SESSDATA dari bilibili.tv dan tempel di sini.");
+        ui.add_space(8.0);
+        if logged_in {
+            if button(ui, ButtonKind::Outlined, "Logout").clicked() {
+                crate::system::bstation::logout();
+            }
+            return;
+        }
+        if button(ui, ButtonKind::Tonal, "Buka halaman login").clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(crate::api::BSTATION_LOGIN_URL));
+        }
+        ui.add_space(8.0);
+        let id = egui::Id::unique("bstation_cookie");
+        let mut text: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+        let field = search_field(ui, &mut text, "Tempel SESSDATA lalu tekan Enter");
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(8.0);
+        if (button(ui, ButtonKind::Filled, "Simpan").clicked() || enter) && !text.trim().is_empty() {
+            crate::system::bstation::save(&session_cookie(&text));
+            text.clear();
+        }
+        ui.data_mut(|d| d.insert_temp(id, text));
+    });
+}
+
+/// A pasted SESSDATA value, or a whole cookie header, as a cookie header.
+fn session_cookie(pasted: &str) -> String {
+    let t = pasted.trim().trim_start_matches("Cookie:").trim();
+    if t.contains('=') { t.to_owned() } else { format!("SESSDATA={t}") }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn session_cookie_accepts_value_or_header() {
+        assert_eq!(super::session_cookie(" abc%2C123 \n"),"SESSDATA=abc%2C123");
+        assert_eq!(super::session_cookie("Cookie: SESSDATA=x; bili_jct=y"), "SESSDATA=x; bili_jct=y");
+    }
 }
 
 fn about(ui: &mut Ui) {

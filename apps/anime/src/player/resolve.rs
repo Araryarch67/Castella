@@ -11,6 +11,9 @@ pub(crate) struct Resolved {
     pub(crate) duration: f32,
     /// Which server is playing, for the UI ("720p - odstream").
     pub(crate) server: String,
+    /// Separate subtitle file: a local path on desktop (burned in by ffmpeg), a URL on Android
+    /// (handed to the device player).
+    pub(crate) subtitle: Option<String>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -25,7 +28,7 @@ pub(crate) fn resolve(id: String, known: Option<EpisodeDetail>, quality: Option<
             return Err(NO_FFMPEG.to_owned());
         }
         let duration = probe_duration(&id).ok_or("File video ini tidak bisa dibaca.")?;
-        return Ok(Resolved { episode, url: id, embed: String::new(), duration, server: "File lokal".to_owned() });
+        return Ok(Resolved { episode, url: id, embed: String::new(), duration, server: "File lokal".to_owned(), subtitle: None });
     }
     let episode = match known {
         Some(e) => e,
@@ -43,7 +46,21 @@ pub(crate) fn resolve(id: String, known: Option<EpisodeDetail>, quality: Option<
             }
         });
     }
-    Ok(Resolved { episode, url, embed, duration, server: label })
+    let subtitle = api::fetch_subtitle(&id);
+    #[cfg(not(target_os = "android"))]
+    let subtitle = subtitle.and_then(|url| save_subtitle(&id, &url));
+    Ok(Resolved { episode, url, embed, duration, server: label, subtitle })
+}
+
+/// Download a subtitle next to other temp files; ffmpeg's subtitles filter needs a file.
+#[cfg(not(target_os = "android"))]
+fn save_subtitle(id: &str, url: &str) -> Option<String> {
+    let text = api::agent().get(url).header("User-Agent", "Mozilla/5.0").call().ok()?.body_mut().read_to_string().ok()?;
+    // Only safe characters, so the name needs no escaping inside an ffmpeg filter.
+    let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let path = std::env::temp_dir().join(format!("castella-{name}.ass"));
+    std::fs::write(&path, text).ok()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
 /// One resolved stream: URL, embed page, server label, duration.

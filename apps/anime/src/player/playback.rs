@@ -1,5 +1,7 @@
 //! The decoding pipeline: ffmpeg video frames paced in-app, ffmpeg audio relayed into ffplay.
 
+use std::path::PathBuf;
+
 use super::*;
 
 pub(crate) const W: usize = 854;
@@ -56,6 +58,8 @@ pub(crate) fn probe_duration(url: &str) -> Option<f32> {
 pub struct Playback {
     url: String,
     pub duration: f32,
+    /// Subtitle file burned into the picture.
+    subtitle: Option<PathBuf>,
     /// Where the current decoder run started, in seconds.
     start: f32,
     playing: bool,
@@ -79,10 +83,11 @@ pub struct Playback {
 
 impl Playback {
     #[cfg_attr(target_os = "android", allow(dead_code))]
-    pub(crate) fn new(url: String, duration: f32) -> Self {
+    pub(crate) fn new(url: String, duration: f32, subtitle: Option<String>) -> Self {
         Self {
             url,
             duration,
+            subtitle: subtitle.map(PathBuf::from),
             start: 0.0,
             playing: false,
             shown: Arc::default(),
@@ -125,12 +130,19 @@ impl Playback {
         self.shown.store(0, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
         let ss = format!("{:.2}", self.start);
-        let scale = format!("fps=24000/1001,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2");
-        let video = command("ffmpeg")
+        let mut vf = format!("fps=24000/1001,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2");
+        let mut video = command("ffmpeg");
+        // Input seeking restarts timestamps at 0; shift them back while the subtitles render.
+        // ffmpeg runs in the file's folder so the filter gets a bare name, with nothing to escape.
+        if let Some((dir, name)) = self.subtitle.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?.to_str()?))) {
+            vf = format!("setpts=PTS+{ss}/TB,subtitles=filename={name},setpts=PTS-STARTPTS,{vf}");
+            video.current_dir(dir);
+        }
+        let video = video
             .args(["-hide_banner", "-loglevel", "error"])
             .args(input_opts(&self.url))
                 .args(referer(&self.url))
-            .args(["-ss", &ss, "-i", &self.url, "-an", "-vf", &scale, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .args(["-ss", &ss, "-i", &self.url, "-an", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .stdin(Stdio::null())

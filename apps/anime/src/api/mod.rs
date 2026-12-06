@@ -12,6 +12,7 @@ mod anilist;
 mod anime;
 mod animeheaven;
 mod bacakomik;
+mod bstation;
 mod comic;
 mod donghua;
 mod html;
@@ -21,17 +22,21 @@ mod komikindo;
 mod kusonime;
 mod oploverz;
 mod providers;
+mod proxy;
 mod sakuranovel;
 mod samehadaku;
 mod stream;
 
 pub use anilist::*;
 pub use anime::*;
+pub use bstation::{BSTATION_LOGIN_URL, bstation_logged_in, set_bstation_session};
 pub use comic::*;
 pub use http::*;
 pub use images::*;
 pub use kusonime::*;
 pub use providers::*;
+#[cfg(target_os = "android")]
+pub use proxy::playable;
 pub use sakuranovel::*;
 pub use stream::*;
 
