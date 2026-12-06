@@ -622,9 +622,49 @@ pub fn menu_row(ui: &mut Ui, icon: Icon, title: &str) -> Response {
     resp
 }
 
-/// Film grain over `rect`: a tiled noise texture at one texel per physical pixel, drawn at low
-/// alpha so it textures flat black surfaces without hurting legibility. Paint it last.
+/// Keep `grain` off `rect` this frame (video, where the noise shows). Call before `grain`.
+pub fn no_grain(ctx: &egui::Context, rect: Rect) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| {
+        let holes = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(egui::Id::unique("castella-grain-holes"));
+        if holes.0 != frame {
+            *holes = (frame, Vec::new());
+        }
+        holes.1.push(rect);
+    });
+}
+
+/// Film grain over `rect`, around any `no_grain` rects: a tiled noise texture at one texel per
+/// physical pixel, drawn at low alpha so it textures flat black surfaces without hurting
+/// legibility. Paint it last.
 pub fn grain(ui: &Ui, rect: Rect) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let holes = ui.ctx().data(|d| d.get_temp::<(u64, Vec<Rect>)>(egui::Id::unique("castella-grain-holes")));
+    let holes = holes.filter(|h| h.0 == frame).map(|h| h.1).unwrap_or_default();
+    for r in around(rect, &holes) {
+        grain_tiles(ui, r);
+    }
+}
+
+/// `rect` minus `holes`, as rectangles.
+fn around(rect: Rect, holes: &[Rect]) -> Vec<Rect> {
+    let Some((i, h)) = holes.iter().enumerate().map(|(i, h)| (i, h.intersect(rect))).find(|(_, h)| h.is_positive()) else {
+        return vec![rect];
+    };
+    let rest = &holes[i + 1..];
+    [
+        Rect::from_min_max(rect.min, egui::pos2(rect.max.x, h.min.y)),
+        Rect::from_min_max(egui::pos2(rect.min.x, h.max.y), rect.max),
+        Rect::from_min_max(egui::pos2(rect.min.x, h.min.y), egui::pos2(h.min.x, h.max.y)),
+        Rect::from_min_max(egui::pos2(h.max.x, h.min.y), egui::pos2(rect.max.x, h.max.y)),
+    ]
+    .into_iter()
+    .filter(|r| r.is_positive())
+    .flat_map(|r| around(r, rest))
+    .collect()
+}
+
+fn grain_tiles(ui: &Ui, rect: Rect) {
     const N: usize = 256;
     let id = egui::Id::unique("castella-grain");
     let tex = ui.ctx().data_mut(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
@@ -749,4 +789,20 @@ pub fn skeleton_card(ui: &mut Ui, art_size: Vec2) {
         paint_skeleton(ui, Rect::from_min_size(rect.min + Vec2::new(0.0, art_size.y + 10.0), Vec2::new(art_size.x * 0.8, 12.0)), 6);
         paint_skeleton(ui, Rect::from_min_size(rect.min + Vec2::new(0.0, art_size.y + 30.0), Vec2::new(art_size.x * 0.5, 10.0)), 5);
     });
+}
+
+#[cfg(test)]
+mod grain_tests {
+    use egui::{Rect, pos2};
+
+    #[test]
+    fn grain_goes_around_holes() {
+        let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 100.0));
+        let hole = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 60.0));
+        assert_eq!(super::around(full, &[hole]), vec![Rect::from_min_max(pos2(0.0, 60.0), pos2(100.0, 100.0))]);
+        let mid = Rect::from_min_max(pos2(10.0, 10.0), pos2(20.0, 20.0));
+        let area: f32 = super::around(full, &[mid]).iter().map(|r| r.area()).sum();
+        assert_eq!(area, 100.0 * 100.0 - 100.0);
+        assert_eq!(super::around(full, &[]), vec![full]);
+    }
 }

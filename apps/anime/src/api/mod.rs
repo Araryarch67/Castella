@@ -29,14 +29,15 @@ mod stream;
 
 pub use anilist::*;
 pub use anime::*;
-pub use bstation::{BSTATION_LOGIN_URL, bstation_logged_in, set_bstation_session};
+pub use bstation::{BSTATION_LOGIN_URL, QrPoll, bstation_logged_in, bstation_qr, bstation_qr_poll, set_bstation_session};
 pub use comic::*;
 pub use http::*;
 pub use images::*;
 pub use kusonime::*;
 pub use providers::*;
+pub use proxy::dash_tracks;
 #[cfg(target_os = "android")]
-pub use proxy::playable;
+pub use proxy::{playable, watch_page};
 pub use sakuranovel::*;
 pub use stream::*;
 

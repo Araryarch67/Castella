@@ -44,6 +44,8 @@ pub(crate) struct App {
     tab: usize,
     playing: bool,
     query: String,
+    /// What the Cari tab searches: anime, manga or novels.
+    search_kind: Kind,
     /// Text last sent to the search endpoint (empty for genre browsing).
     searched: String,
     edited_at: f64,
@@ -114,6 +116,7 @@ impl App {
             tab,
             playing: false,
             query: String::new(),
+            search_kind: Kind::Anime,
             searched: String::new(),
             edited_at: 0.0,
             search_job: None,
@@ -179,8 +182,8 @@ impl eframe::App for App {
         self.player = None;
     }
 
-    /// Android 15 draws edge-to-edge: report the system bars as egui's safe area, which keeps the
-    /// root UI, panels and anchored areas clear of the status and navigation bars.
+    /// Report what the system bars and keyboard cover as egui's safe area (content_rect), which
+    /// `ui` keeps pages inside and anchored areas stay clear of.
     #[cfg(target_os = "android")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         use std::sync::Mutex;
@@ -198,6 +201,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        // The root Ui spans the whole viewport, under the system bars; keep pages in the safe area.
+        let mut safe = ui.new_child(egui::UiBuilder::new().max_rect(ui.ctx().content_rect()));
+        let ui = &mut safe;
         splash(ui.ctx());
         if !self.placed {
             self.placed = titlebar::center(ui.ctx());
@@ -250,7 +256,9 @@ impl eframe::App for App {
             // back button (batch, novel, settings sections) get a floating one instead.
             let own_back = self.player_open || self.reader.is_some() || self.comic.is_some() || self.detail.is_some();
             if narrow {
-                if can_back && !own_back && floating_back(ui.ctx()) {
+                // The phone's Back key (winit reports it as BrowserBack and keeps it from closing the app).
+                let key = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack));
+                if can_back && (key || !own_back && floating_back(ui.ctx())) {
                     self.go_back(ui.ctx());
                 }
             } else if titlebar::show(ui, page, can_back) {

@@ -2,12 +2,11 @@
 
 use super::*;
 
-// Android hands the URL to the device player, so the probed duration goes unused there.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) struct Resolved {
     pub(crate) episode: EpisodeDetail,
     pub(crate) url: String,
     pub(crate) embed: String,
+    /// 0 on Android when its decoders cannot read the stream: the device's player gets it.
     pub(crate) duration: f32,
     /// Which server is playing, for the UI ("720p - odstream").
     pub(crate) server: String,
@@ -18,7 +17,7 @@ pub(crate) struct Resolved {
 
 #[cfg(not(target_os = "android"))]
 const NO_FFMPEG: &str = "Pemutar butuh ffmpeg. Pasang ffmpeg (winget install ffmpeg) lalu coba lagi.";
-// Android streams play in the device's video player; only local files still need ffmpeg.
+// Android decodes streams with its own codecs; local files still need ffmpeg.
 #[cfg(target_os = "android")]
 const NO_FFMPEG: &str = "Video lokal belum bisa diputar di Android.";
 
@@ -75,11 +74,22 @@ pub(crate) fn stream(id: &str, episode: &EpisodeDetail, quality: Option<usize>, 
     if let Some(hit) = STREAMS.lock().ok().and_then(|s| s.get(&key).cloned()) {
         return Ok(hit);
     }
-    // Android has no ffprobe; the device player checks the stream itself.
-    let probe: fn(&str) -> Option<f32> = if cfg!(target_os = "android") { |_| Some(0.0) } else { probe_duration };
+    #[cfg(not(target_os = "android"))]
+    let probe = probe_duration;
+    #[cfg(target_os = "android")]
+    let probe = android_probe;
     let found = api::resolve_stream(episode, quality, server, probe)?;
     if let Ok(mut s) = STREAMS.lock() {
         s.insert(key, found.clone());
     }
     Ok(found)
+}
+
+/// Duration as the platform decoders read it; 0 when they cannot (HLS), so the stream still
+/// counts as found and goes to the device's video player.
+#[cfg(target_os = "android")]
+fn android_probe(url: &str) -> Option<f32> {
+    let url = api::playable(url);
+    let video = api::dash_tracks(&url).map_or(url, |(v, _)| v);
+    Some(super::mediacodec::duration(&video).unwrap_or(0.0))
 }

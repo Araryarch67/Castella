@@ -29,9 +29,12 @@ fn route(name: &str, route: Route) -> Option<String> {
         let listener = TcpListener::bind("127.0.0.1:0").ok()?;
         let port = listener.local_addr().ok()?.port();
         std::thread::spawn(move || {
-            for s in listener.incoming().flatten() {
-                std::thread::spawn(move || serve(s));
+            for s in listener.incoming() {
+                eprintln!("TMPPROXY accept {:?}", s.as_ref().map(|s| s.peer_addr().ok()));
+                let Ok(s) = s else { continue };
+                std::thread::spawn(move || eprintln!("TMPPROXY served {:?}", serve(s)));
             }
+            eprintln!("TMPPROXY accept loop ended");
         });
         Some(port)
     }))?;
@@ -46,12 +49,46 @@ pub fn playable(url: &str) -> String {
     if !url.contains(".googlevideo.com/") {
         return url.to_owned();
     }
-    forward("video.mp4", url, "https://www.blogger.com/").unwrap_or_else(|| url.to_owned())
+    // One route per URL, so resolving the next episode ahead does not replace the playing one.
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    forward(&format!("{:016x}.mp4", h.finish()), url, "https://www.blogger.com/").unwrap_or_else(|| url.to_owned())
+}
+
+/// A page that plays `url` (from [`playable`]) in a browser, for phones without a video player
+/// app: one `<video>`, or for a DASH manifest its video with the audio track kept in step.
+// shortcut: no subtitles here (browsers want WebVTT); convert the .ass if browser playback sticks.
+#[cfg(any(target_os = "android", test))]
+pub fn watch_page(url: &str) -> String {
+    let body = match dash_tracks(url) {
+        Some((v, a)) => format!(
+            "<video id=v src='{v}' controls autoplay playsinline></video><audio id=a src='{a}'></audio><script>             const v=document.getElementById('v'),a=document.getElementById('a');             const sync=()=>{{if(Math.abs(a.currentTime-v.currentTime)>0.3)a.currentTime=v.currentTime}};             v.onplay=()=>{{sync();a.play()}};v.onpause=v.onwaiting=()=>a.pause();v.onplaying=()=>{{sync();a.play()}};             v.onseeked=sync;v.onvolumechange=()=>{{a.volume=v.volume;a.muted=v.muted}};setInterval(sync,1000);</script>"
+        ),
+        None => format!("<video src='{url}' controls autoplay playsinline></video>"),
+    };
+    let html = format!(
+        "<!DOCTYPE html><meta name=viewport content='width=device-width'><style>body{{margin:0;background:#000}}video{{width:100vw;height:100vh}}</style>{body}"
+    );
+    route("watch.html", Route::Text("text/html; charset=utf-8", html)).unwrap_or_else(|| url.to_owned())
 }
 
 /// Relay `url` as `name`, sending `referer`.
 pub(crate) fn forward(name: &str, url: &str, referer: &'static str) -> Option<String> {
     route(name, Route::Forward(url.to_owned(), referer))
+}
+
+/// Route name of one track of manifest `name`; `kind` is "video" or "audio".
+pub(crate) fn track(name: &str, kind: &str) -> String {
+    format!("{name}-{kind}.m4s")
+}
+
+/// Video and audio track URLs behind a manifest URL from `manifest`. ffmpeg seeks them one by
+/// one in a second or two; through its DASH demuxer it reads up to the seek point.
+pub fn dash_tracks(url: &str) -> Option<(String, String)> {
+    let (port, name) = url.strip_prefix("http://127.0.0.1:")?.strip_suffix(".mpd")?.split_once('/')?;
+    let at = |kind| format!("http://127.0.0.1:{port}/{}", track(name, kind));
+    Some((at("video"), at("audio")))
 }
 
 /// Serve a DASH manifest as `{name}.mpd`; one per episode, so prefetching the next one does not
@@ -66,6 +103,7 @@ fn serve(mut s: TcpStream) -> std::io::Result<()> {
     reader.read_line(&mut line)?;
     let head = line.starts_with("HEAD ");
     let name = line.split_whitespace().nth(1).unwrap_or_default().trim_start_matches('/').to_owned();
+    eprintln!("TMPPROXY req {}", line.trim());
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
@@ -119,6 +157,22 @@ mod tests {
     #[test]
     fn leaves_other_hosts_alone() {
         assert_eq!(playable("https://ci.animeheaven.me/video.mp4?a"), "https://ci.animeheaven.me/video.mp4?a");
+    }
+
+    #[test]
+    fn watch_page_pairs_dash_audio_with_the_video() {
+        let get = |url: &str| ureq::get(url).call().unwrap().into_body().read_to_string().unwrap();
+        let dash = get(&watch_page("http://127.0.0.1:5000/123-32.mpd"));
+        assert!(dash.contains("src='http://127.0.0.1:5000/123-32-video.m4s'") && dash.contains("<audio id=a src='http://127.0.0.1:5000/123-32-audio.m4s'"));
+        let mp4 = get(&watch_page("https://x.test/a.mp4"));
+        assert!(mp4.contains("<video src='https://x.test/a.mp4'") && !mp4.contains("<audio"));
+    }
+
+    #[test]
+    fn finds_tracks_behind_a_manifest() {
+        let (v, a) = dash_tracks("http://127.0.0.1:5000/123-32.mpd").unwrap();
+        assert_eq!((v.as_str(), a.as_str()), ("http://127.0.0.1:5000/123-32-video.m4s", "http://127.0.0.1:5000/123-32-audio.m4s"));
+        assert!(dash_tracks("https://cdn.example/a.mpd").is_none());
     }
 
     #[test]

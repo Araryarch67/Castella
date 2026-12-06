@@ -37,6 +37,18 @@ pub fn desktop() -> eframe::NativeOptions {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: egui_winit::winit::platform::android::activity::AndroidApp) {
+    system::android::set_activity(app.activity_as_ptr());
+    // temp_dir() is /data/local/tmp there, which apps cannot write: keep saved data and caches in
+    // the app's own storage, which data_file and every temp_dir() caller then pick up.
+    if let Some(dir) = app.internal_data_path() {
+        let tmp = dir.join("tmp");
+        let _ = std::fs::create_dir_all(&tmp);
+        // SAFETY: set before eframe starts and before any thread of ours reads the environment.
+        unsafe {
+            std::env::set_var("APPDATA", &dir);
+            std::env::set_var("TMPDIR", &tmp);
+        }
+    }
     let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     let _ = run(options);
 }

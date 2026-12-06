@@ -43,6 +43,7 @@ impl App {
                     ui.painter().rect_filled(left, 16, theme::c(s.on_surface).gamma_multiply(0.06));
                 }
                 let thumb = Rect::from_min_size(left.min + egui::vec2(8.0, (left.height() - 52.0) / 2.0), Vec2::splat(52.0));
+                no_grain(&ctx, thumb);
                 match art {
                     Some(t) => egui::Image::from_texture(t).uv(cover_uv(t.size, thumb.size())).corner_radius(12).paint_at(ui, thumb),
                     None => {
@@ -96,7 +97,7 @@ impl App {
                     open |= standard_icon_button(ui, Icon::Fullscreen, 40.0, on).on_hover_text("Buka pemutar").clicked();
                     ui.add_space(8.0);
                     let mut v = p.volume() as f32 / 100.0;
-                    let vr = wavy_slider(ui, &mut v, 110.0, false);
+                    let vr = wavy_slider(ui, &mut v, 110.0, false).on_hover_text(player::db_label(p.volume()));
                     if vr.changed() || vr.dragged() {
                         p.apply_volume((v * 100.0).round() as u8);
                     }
@@ -149,6 +150,7 @@ impl App {
                         let painter = ui.painter_at(r);
                         painter.rect_filled(r, 8, Color32::BLACK);
                         let video = Rect::from_min_size(r.min, egui::vec2(w, w * 9.0 / 16.0));
+                        no_grain(&ctx, video);
                         if let Some(t) = p.frame(&ctx).or(poster) {
                             egui::Image::from_texture(t).uv(cover_uv(t.size, video.size())).corner_radius(egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }).paint_at(ui, video);
                         }

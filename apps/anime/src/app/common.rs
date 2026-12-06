@@ -40,7 +40,7 @@ pub(crate) fn carousel(ui: &mut Ui, id: &str, side: f32, add: impl FnOnce(&mut U
 pub(crate) fn floating_back(ctx: &egui::Context) -> bool {
     egui::Area::new(egui::Id::unique("floating-back"))
         .order(egui::Order::Foreground)
-        .fixed_pos(pos2(8.0, 8.0))
+        .fixed_pos(ctx.content_rect().min + egui::vec2(8.0, 8.0))
         .show(ctx, |ui| {
             let s = M3Theme::scheme(ui);
             standard_icon_button(ui, Icon::ArrowBack, 48.0, theme::c(s.on_surface)).on_hover_text("Kembali").clicked()

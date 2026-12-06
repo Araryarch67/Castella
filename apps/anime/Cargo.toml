@@ -10,10 +10,13 @@ license = "MIT"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+# Audio engine: decoded PCM out to the default device (WASAPI, CoreAudio, PulseAudio, AAudio).
+cpal = "0.18.2"
 castella = { path = "../.." }
 # Defaults minus accesskit, which eframe only allows on Android with GameActivity; desktop adds it back below.
 eframe = { version = "0.38", default-features = false, features = ["clipboard", "default_fonts", "links", "system_fonts", "wgpu", "wayland", "x11"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+qrcode = { version = "0.15.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
@@ -31,6 +34,9 @@ egui-winit = { version = "0.38", default-features = false }
 # JNI calls: system-bar insets and opening videos in the device player.
 jni = "0.22"
 ndk-context = "0.1"
+# In-app playback: MediaExtractor + MediaCodec decode, ImageReader hands out the frames.
+ndk = { version = "0.9", default-features = false, features = ["media", "api-level-26"] }
+ndk-sys = { version = "0.6", features = ["media"] }
 
 [package.metadata.android]
 package = "id.castella.anime"
@@ -45,6 +51,9 @@ target_sdk_version = 35
 [package.metadata.android.application]
 label = "Castella"
 icon = "@mipmap/ic_launcher"
+# The platform media stack reads streams from the app's own proxy at http://127.0.0.1; Android
+# blocks cleartext HTTP for it otherwise (the Rust networking is not affected by this flag).
+uses_cleartext_traffic = true
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"

@@ -1,25 +1,36 @@
 //! Episode player: resolves a direct MP4 from the episode's servers and plays it through
-//! `ffmpeg` (video frames over a pipe into a texture) and `ffplay` (audio, no window).
+//! `ffmpeg` (video frames over a pipe into a texture, PCM into the in-app audio engine, whose
+//! clock the video follows).
 //!
-//! shortcut: needs ffmpeg/ffplay on PATH (desktop only) and audio/video are only started
-//! together, not clock-synced; move to a linked decoder (e.g. ffmpeg-next + cpal) for mobile.
+//! shortcut: needs ffmpeg on PATH (desktop only); move to a linked decoder (e.g. ffmpeg-next)
+//! for in-app playback on mobile.
 //!
-//! Modules: `playback` (the ffmpeg/ffplay pipeline), `resolve` (finding a stream), `overlay`
+//! Modules: `playback` (the ffmpeg pipeline), `audio` (output device and clock), `resolve` (finding a stream), `overlay`
 //! (controls over the video) and `page` (phone and desktop page layouts).
 
+mod audio;
+#[cfg(any(target_os = "android", test))]
+mod convert;
+#[cfg(target_os = "android")]
+mod mediacodec;
 mod overlay;
 mod page;
 mod playback;
 mod resolve;
+#[cfg(any(target_os = "android", test))]
+mod subs;
 
+pub use audio::db_label;
+use audio::Audio;
 use overlay::*;
 pub use playback::Playback;
 use playback::*;
 use resolve::*;
 
+#[cfg(not(target_os = "android"))]
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -43,7 +54,7 @@ pub struct Player {
     detail: Option<EpisodeDetail>,
     pub playback: Option<Playback>,
     url: Option<String>,
-    /// Subtitle for the device player (Android); desktop burns it in through `Playback`.
+    /// Subtitle for the device player (Android); in-app playback burns it in through `Playback`.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     subtitle: Option<String>,
     embed: Option<String>,
@@ -146,7 +157,6 @@ impl Player {
         self.job = Some(api::spawn(ctx, move || resolve(id, known, q, server)));
     }
 
-    #[cfg_attr(target_os = "android", allow(unused_variables))]
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.job else { return };
         let Some(done) = job.lock().ok().and_then(|mut s| s.take()) else {
@@ -160,11 +170,18 @@ impl Player {
                 self.detail = Some(r.episode);
                 self.url = Some(r.url.clone());
                 self.subtitle = r.subtitle.clone();
+                // Android: streams its decoders cannot read (duration 0) go to the device's player,
+                // and Blogger streams play through the proxy that adds their referer.
                 #[cfg(target_os = "android")]
-                self.open_external();
+                let url = if r.duration > 0.0 { Some(api::playable(&r.url)) } else { None };
                 #[cfg(not(target_os = "android"))]
-                {
-                    let mut pb = Playback::new(r.url, r.duration, r.subtitle);
+                let url = Some(r.url);
+                #[cfg(target_os = "android")]
+                if url.is_none() {
+                    self.open_external(ctx);
+                }
+                if let Some(url) = url {
+                    let mut pb = Playback::new(url, r.duration, r.subtitle);
                     pb.set_volume(self.volume);
                     pb.start(ctx, self.resume_at);
                     self.playback = Some(pb);
@@ -182,13 +199,14 @@ impl Player {
         }
     }
 
-    /// Android: hand the resolved stream to the device's video player.
+    /// Android: hand the resolved stream to the device's video player, or to the browser when
+    /// no app takes video.
     #[cfg(target_os = "android")]
-    fn open_external(&mut self) {
-        if let Some(url) = &self.url
-            && !crate::system::android::open_video(&api::playable(url), self.subtitle.as_deref())
-        {
-            self.error = Some("Tidak ada aplikasi pemutar video. Pasang VLC atau MX Player lalu coba lagi.".to_owned());
+    pub(crate) fn open_external(&mut self, ctx: &egui::Context) {
+        let Some(url) = &self.url else { return };
+        let url = api::playable(url);
+        if !crate::system::android::open_video(&url, self.subtitle.as_deref()) {
+            ctx.open_url(egui::OpenUrl::same_tab(api::watch_page(&url)));
         }
     }
 

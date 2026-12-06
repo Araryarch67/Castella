@@ -68,6 +68,25 @@ pub fn fetch_comic(slug: &str) -> Result<ComicDetail, String> {
     }
 }
 
+/// Manga whose title matches `query`, as Komiku lists them (one page).
+// shortcut: only Komiku has a search endpoint here; add the scrapers' search if other sources need it.
+pub fn search_manga(query: &str) -> Result<Vec<Comic>, String> {
+    #[derive(Deserialize)]
+    struct Hit {
+        title: String,
+        slug: String,
+        #[serde(default)]
+        thumbnail: String,
+        #[serde(rename = "type", default)]
+        kind: Option<String>,
+    }
+    if manga_source() != MangaSource::Komiku {
+        return Err("Pencarian manga baru tersedia untuk provider Komiku. Ganti di Pengaturan > Provider.".to_owned());
+    }
+    let hits = get_json::<Envelope<Vec<Hit>>>(&format!("/comic/search?q={}", encode_query(query)))?.data;
+    Ok(hits.into_iter().map(|h| Comic { title: h.title, image: h.thumbnail, chapter: h.kind, link: h.slug }).collect())
+}
+
 /// The manga row on the home page.
 pub(crate) fn manga_home() -> Result<Vec<Comic>, String> {
     match manga_source() {

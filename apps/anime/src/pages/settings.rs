@@ -93,7 +93,7 @@ fn profile_card(ui: &mut Ui, user: &User) {
     });
 }
 
-/// Two-line list row: leading icon, title, supporting text, and a chevron when it opens a page.
+/// List row: leading icon, title, supporting text (none: one line), and a chevron when it opens a page.
 fn row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, chevron: bool) -> egui::Response {
     let s = M3Theme::scheme(ui);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
@@ -107,9 +107,14 @@ fn row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, chevron: bool) -> egui::
     let line = |text: &str, role: &str, color| {
         egui::WidgetText::from(RichText::new(text).text_style(type_style(role)).color(color)).into_galley(ui, Some(egui::TextWrapMode::Truncate), max_w, type_style(role))
     };
-    let (t, d) = (line(title, "titleMedium", c(s.on_surface)), line(sub, "bodyMedium", c(s.on_surface_variant)));
-    p.galley(pos2(rect.left() + 56.0, rect.center().y - 1.0 - t.size().y), t, c(s.on_surface));
-    p.galley(pos2(rect.left() + 56.0, rect.center().y + 1.0), d, c(s.on_surface_variant));
+    let t = line(title, "titleMedium", c(s.on_surface));
+    if sub.is_empty() {
+        p.galley(pos2(rect.left() + 56.0, rect.center().y - t.size().y / 2.0), t, c(s.on_surface));
+    } else {
+        let d = line(sub, "bodyMedium", c(s.on_surface_variant));
+        p.galley(pos2(rect.left() + 56.0, rect.center().y - 1.0 - t.size().y), t, c(s.on_surface));
+        p.galley(pos2(rect.left() + 56.0, rect.center().y + 1.0), d, c(s.on_surface_variant));
+    }
     if chevron {
         paint_icon(p, egui::Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(18.0)), Icon::ChevronRight, c(s.on_surface_variant));
     }
@@ -126,7 +131,8 @@ pub enum Pick {
     Manga(MangaSource),
 }
 
-/// One row per provider, the active one checked; returns the one clicked.
+/// One row per provider by name; the active one is checked and opens up to show its base URL
+/// and endpoint. Returns the one clicked.
 fn choices<T: Copy + PartialEq>(ui: &mut Ui, all: &[T], current: T, name: fn(T) -> &'static str, endpoint: fn(T) -> String) -> Option<T> {
     let mut pick = None;
     panel(ui, |ui| {
@@ -134,35 +140,135 @@ fn choices<T: Copy + PartialEq>(ui: &mut Ui, all: &[T], current: T, name: fn(T) 
         for &src in all {
             let on = src == current;
             let icon = if on { Icon::Check } else { Icon::Library };
-            if row(ui, icon, name(src), &endpoint(src), false).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+            if row(ui, icon, name(src), "", false).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
                 pick = Some(src);
+            }
+            if on {
+                let url = endpoint(src);
+                let (base, path) = split_url(&url);
+                ui.horizontal(|ui| {
+                    ui.add_space(56.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (label, value) in [("Base URL", base), ("Endpoint", path)] {
+                            ui.label(RichText::new(label).text_style(type_style("labelMedium")).color(ui.visuals().weak_text_color()));
+                            ui.add(egui::Label::new(RichText::new(value).text_style(type_style("bodyMedium"))).wrap());
+                            ui.add_space(6.0);
+                        }
+                        ui.add_space(6.0);
+                    });
+                });
             }
         }
     });
     pick
 }
 
+/// "https://host/a/b" as ("https://host", "/a/b"); "/" when there is no path.
+fn split_url(url: &str) -> (&str, &str) {
+    let host = url.find("://").map_or(0, |i| i + 3);
+    match url[host..].find('/') {
+        Some(i) => url.split_at(host + i),
+        None => (url, "/"),
+    }
+}
+
 /// Anime and manga providers to pick from.
 fn providers(ui: &mut Ui) -> Option<Pick> {
-    hint(ui, "Sumber tempat anime dan manga diambil. Semua lewat API Sanka Vollerei.");
+    hint(ui, "Sumber tempat anime dan manga diambil.");
     let label = |ui: &mut Ui, text: &str| {
         ui.add_space(8.0);
         ui.label(RichText::new(text).text_style(type_style("labelLarge")).color(ui.visuals().weak_text_color()));
     };
     label(ui, "Anime");
     let anime = choices(ui, &AnimeSource::ALL, anime_source(), AnimeSource::name, AnimeSource::endpoint).map(Pick::Anime);
+    if anime_source() == AnimeSource::Bstation {
+        ui.add_space(8.0);
+        bstation(ui);
+    }
     label(ui, "Manga");
     let manga = choices(ui, &MangaSource::ALL, manga_source(), MangaSource::name, MangaSource::endpoint).map(Pick::Manga);
     anime.or(manga)
 }
 
-/// The user's own bilibili.tv login, as the `SESSDATA` cookie copied from the browser.
-// shortcut: no in-app WebView, so the cookie is pasted by hand; embed one if pasting proves too fiddly.
+/// A QR login shown in the Bstation panel, driven by a polling thread.
+#[derive(Clone, Default)]
+enum QrLogin {
+    #[default]
+    Idle,
+    Loading,
+    Showing { url: String, scanned: bool },
+    Failed(String),
+}
+
+type QrShared = std::sync::Arc<std::sync::Mutex<QrLogin>>;
+
+/// Make a QR code and poll it until the user confirms in the Bstation app, the code expires
+/// (the site gives about three minutes) or the panel cancels it.
+fn start_qr(ctx: &egui::Context, state: QrShared) {
+    let set = |s: &QrShared, v: QrLogin| {
+        if let Ok(mut g) = s.lock() {
+            *g = v;
+        }
+    };
+    set(&state, QrLogin::Loading);
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let qr = match crate::api::bstation_qr() {
+            Ok(q) => q,
+            Err(e) => return set(&state, QrLogin::Failed(e)),
+        };
+        set(&state, QrLogin::Showing { url: qr.url.clone(), scanned: false });
+        ctx.request_repaint();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            // Cancelled or replaced by a newer code.
+            if !matches!(state.lock().as_deref(), Ok(QrLogin::Showing { url, .. }) if *url == qr.url) {
+                return;
+            }
+            match crate::api::bstation_qr_poll(&qr) {
+                Ok(crate::api::QrPoll::Waiting) => continue,
+                Ok(crate::api::QrPoll::Scanned) => set(&state, QrLogin::Showing { url: qr.url.clone(), scanned: true }),
+                Ok(crate::api::QrPoll::Done(cookies)) => {
+                    crate::system::bstation::save(&cookies);
+                    set(&state, QrLogin::Idle);
+                }
+                Ok(crate::api::QrPoll::Expired) => set(&state, QrLogin::Failed("Kode QR kedaluwarsa. Buat kode baru.".to_owned())),
+                Err(e) => set(&state, QrLogin::Failed(e)),
+            }
+            ctx.request_repaint();
+            if !matches!(state.lock().as_deref(), Ok(QrLogin::Showing { .. })) {
+                return;
+            }
+        }
+    });
+}
+
+/// `text` as a QR code, dark modules on a white square with a quiet zone.
+fn paint_qr(ui: &mut Ui, text: &str, size: f32) {
+    let Ok(code) = qrcode::QrCode::new(text) else { return };
+    let (n, colors) = (code.width(), code.to_colors());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 12.0, egui::Color32::WHITE);
+    let cell = size / (n + 8) as f32;
+    let origin = rect.min + Vec2::splat(cell * 4.0);
+    for (i, c) in colors.iter().enumerate() {
+        if *c == qrcode::Color::Dark {
+            let at = origin + vec2((i % n) as f32, (i / n) as f32) * cell;
+            p.rect_filled(egui::Rect::from_min_size(at, Vec2::splat(cell + 0.5)), 0.0, egui::Color32::BLACK);
+        }
+    }
+}
+
+/// The user's own bilibili.tv login: a QR code scanned with the Bstation app, or, as a fallback,
+/// the `SESSDATA` cookie pasted from a browser.
 fn bstation(ui: &mut Ui) {
     let logged_in = crate::api::bstation_logged_in();
+    let qr: QrShared = ui.data_mut(|d| d.get_temp_mut_or_default::<QrShared>(egui::Id::unique("bstation_qr")).clone());
     panel(ui, |ui| {
         ui.label(RichText::new(if logged_in { "Sudah login" } else { "Belum login" }).text_style(type_style("titleMedium")));
-        hint(ui, "Login membuka episode Premium dan kualitas di atas 480p. Login di browser, lalu salin nilai cookie SESSDATA dari bilibili.tv dan tempel di sini.");
+        hint(ui, "Login membuka episode Premium dan kualitas di atas 480p.");
         ui.add_space(8.0);
         if logged_in {
             if button(ui, ButtonKind::Outlined, "Logout").clicked() {
@@ -170,16 +276,43 @@ fn bstation(ui: &mut Ui) {
             }
             return;
         }
-        if button(ui, ButtonKind::Tonal, "Buka halaman login").clicked() {
+        let now = qr.lock().map(|g| g.clone()).unwrap_or_default();
+        match &now {
+            QrLogin::Showing { url, scanned } => {
+                paint_qr(ui, url, 220.0);
+                ui.add_space(8.0);
+                hint(ui, if *scanned { "Kode terpindai. Konfirmasi login di aplikasi Bstation." } else { "Buka aplikasi Bstation, ketuk Saya > Pindai, lalu pindai kode ini." });
+                ui.add_space(8.0);
+                if button(ui, ButtonKind::Outlined, "Batal").clicked()
+                    && let Ok(mut g) = qr.lock()
+                {
+                    *g = QrLogin::Idle;
+                }
+                return;
+            }
+            QrLogin::Loading => {
+                hint(ui, "Membuat kode QR...");
+                return;
+            }
+            QrLogin::Failed(e) => {
+                hint(ui, e);
+                ui.add_space(8.0);
+            }
+            QrLogin::Idle => {}
+        }
+        if button(ui, ButtonKind::Filled, "Login dengan kode QR").clicked() {
+            start_qr(ui.ctx(), qr.clone());
+        }
+        ui.add_space(16.0);
+        hint(ui, "Atau login di browser, lalu salin cookie SESSDATA dari bilibili.tv dan tempel di sini.");
+        ui.add_space(4.0);
+        if button(ui, ButtonKind::Text, "Buka bilibili.tv").clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(crate::api::BSTATION_LOGIN_URL));
         }
-        ui.add_space(8.0);
         let id = egui::Id::unique("bstation_cookie");
         let mut text: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
         let field = search_field(ui, &mut text, "Tempel SESSDATA lalu tekan Enter");
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.add_space(8.0);
-        if (button(ui, ButtonKind::Filled, "Simpan").clicked() || enter) && !text.trim().is_empty() {
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !text.trim().is_empty() {
             crate::system::bstation::save(&session_cookie(&text));
             text.clear();
         }
@@ -191,15 +324,6 @@ fn bstation(ui: &mut Ui) {
 fn session_cookie(pasted: &str) -> String {
     let t = pasted.trim().trim_start_matches("Cookie:").trim();
     if t.contains('=') { t.to_owned() } else { format!("SESSDATA={t}") }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn session_cookie_accepts_value_or_header() {
-        assert_eq!(super::session_cookie(" abc%2C123 \n"),"SESSDATA=abc%2C123");
-        assert_eq!(super::session_cookie("Cookie: SESSDATA=x; bili_jct=y"), "SESSDATA=x; bili_jct=y");
-    }
 }
 
 fn about(ui: &mut Ui) {
@@ -214,4 +338,19 @@ fn about(ui: &mut Ui) {
         ui.add_space(8.0);
         hint(ui, "Klien anime dan manga native, dibangun dengan Rust dan egui di atas design system Material 3.");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn split_url_separates_base_and_endpoint() {
+        assert_eq!(super::split_url("https://a.web.id/anime/otakudesu"), ("https://a.web.id", "/anime/otakudesu"));
+        assert_eq!(super::split_url("https://oploverz.am"), ("https://oploverz.am", "/"));
+    }
+
+    #[test]
+    fn session_cookie_accepts_value_or_header() {
+        assert_eq!(super::session_cookie(" abc%2C123 \n"), "SESSDATA=abc%2C123");
+        assert_eq!(super::session_cookie("Cookie: SESSDATA=x; bili_jct=y"), "SESSDATA=x; bili_jct=y");
+    }
 }

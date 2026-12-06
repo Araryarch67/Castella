@@ -1,7 +1,8 @@
 //! Bstation (bilibili.tv) adapter: the site's own JSON API, Indonesian locale. Anime ids are
 //! season ids; episode ids are "{season}/{episode}" so the episode page can find the next one.
 //! Video and audio come as separate DASH files, joined by a manifest the local proxy serves;
-//! subtitles are separate ASS files. Premium episodes need the user's own logged-in session.
+//! subtitles are separate ASS files. Premium episodes need the user's own logged-in session,
+//! made by scanning a QR code with the Bstation app (`bstation_qr`).
 
 use std::sync::Mutex;
 
@@ -10,8 +11,8 @@ use serde_json::Value;
 
 const API: &str = "https://api.bilibili.tv/intl/gateway/web/v2";
 const PLAYURL: &str = "https://api.bilibili.tv/intl/gateway/web/playurl";
-/// Where the user logs in; the site's cookies make up the session.
-pub const BSTATION_LOGIN_URL: &str = "https://www.bilibili.tv/id/login";
+/// Where the user logs in in a browser (the "Masuk" button); the site's cookies make up the session.
+pub const BSTATION_LOGIN_URL: &str = "https://www.bilibili.tv/id";
 pub const SITE: &str = "https://www.bilibili.tv";
 
 /// Cookie header of the user's own bilibili.tv login, empty when logged out.
@@ -26,6 +27,81 @@ pub fn set_bstation_session(cookies: &str) {
 /// Logged in: the session holds bilibili's auth cookie.
 pub fn bstation_logged_in() -> bool {
     SESSION.lock().is_ok_and(|s| s.contains("SESSDATA="))
+}
+
+/// Add the `Set-Cookie`s of `r` to `cookies` as `name=value`, newer values replacing older.
+fn take_cookies(cookies: &mut Vec<String>, r: &ureq::http::Response<ureq::Body>) {
+    for c in r.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()) {
+        let pair = c.split(';').next().unwrap_or_default().trim().to_owned();
+        let name = pair.split('=').next().unwrap_or_default().to_owned();
+        cookies.retain(|p| p.split('=').next() != Some(name.as_str()));
+        cookies.push(pair);
+    }
+}
+
+const QR: &str = "https://passport.bilibili.tv/x/intl/passport-login/qrcode/auth";
+
+/// A QR login in progress: what to show, and the ticket to poll with.
+pub struct BstationQr {
+    /// Encode this in the QR code; the Bstation app scans it (Saya > Pindai).
+    pub url: String,
+    ticket: String,
+}
+
+pub enum QrPoll {
+    Waiting,
+    /// Scanned; the user still has to confirm in the app.
+    Scanned,
+    Expired,
+    /// Logged in: the session's cookie header.
+    Done(String),
+}
+
+pub fn bstation_qr() -> Result<BstationQr, String> {
+    let body = agent().get(&format!("{QR}/url?s_locale=id_ID&platform=web")).header("User-Agent", "Mozilla/5.0").call().and_then(|mut r| r.body_mut().read_to_string());
+    let v: Value = body.ok().and_then(|b| serde_json::from_str(&b).ok()).ok_or("Kode QR Bstation tidak bisa dibuat. Coba lagi nanti.")?;
+    let url = text(&v["data"]["qr_url"]);
+    let ticket = url.split_once("ticket=").map(|(_, t)| t.split('&').next().unwrap_or(t).to_owned()).filter(|t| !t.is_empty());
+    Ok(BstationQr { ticket: ticket.ok_or("Kode QR Bstation tidak bisa dibuat. Coba lagi nanti.")?, url })
+}
+
+/// One status check of a QR login. Call every couple of seconds until it is not `Waiting`/`Scanned`.
+pub fn bstation_qr_poll(qr: &BstationQr) -> Result<QrPoll, String> {
+    // Redirects not followed and statuses not errors, so every Set-Cookie on the way is seen.
+    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into();
+    let mut cookies: Vec<String> = Vec::new();
+    let mut resp = agent
+        .get(&format!("{QR}/fetch?s_locale=id_ID&platform=web&ticket={}", qr.ticket))
+        .header("User-Agent", "Mozilla/5.0")
+        .call()
+        .map_err(|e| friendly("bstation qr", e))?;
+    take_cookies(&mut cookies, &resp);
+    let v: Value = resp.body_mut().read_to_string().ok().and_then(|b| serde_json::from_str(&b).ok()).unwrap_or_default();
+    match v["code"].as_i64() {
+        Some(10018101) => return Ok(QrPoll::Waiting),
+        Some(10018102) => return Ok(QrPoll::Scanned),
+        Some(0) => {}
+        Some(10018100) => return Ok(QrPoll::Expired),
+        code => {
+            eprintln!("bstation qr: code {code:?} {}", v["message"]);
+            return Ok(QrPoll::Expired);
+        }
+    }
+    // The session cookie comes with the answer or along the `go_url` redirects.
+    let mut next = Some(text(&v["data"]["go_url"])).filter(|u| u.starts_with("http"));
+    for _ in 0..5 {
+        if cookies.iter().any(|c| c.starts_with("SESSDATA=")) {
+            break;
+        }
+        let Some(url) = next.take() else { break };
+        let Ok(r) = agent.get(&url).header("User-Agent", "Mozilla/5.0").call() else { break };
+        take_cookies(&mut cookies, &r);
+        next = r.headers().get("location").and_then(|l| l.to_str().ok()).filter(|l| l.starts_with("http")).map(str::to_owned);
+    }
+    if !cookies.iter().any(|c| c.starts_with("SESSDATA=")) {
+        return Err("Login berhasil di aplikasi, tapi sesi Bstation tidak diterima. Coba lagi.".to_owned());
+    }
+    Ok(QrPoll::Done(cookies.join("; ")))
 }
 
 /// The `data` of an API answer, or a message for people.
@@ -160,27 +236,65 @@ pub(crate) fn episode(id: &str) -> Result<EpisodeDetail, String> {
     }
     let n = cur.and_then(|(e, _)| e.eps);
     let next = n.and_then(|n| list.iter().filter_map(|(e, _)| Some((e.eps.filter(|m| *m > n)?, e))).min_by(|a, b| a.0.total_cmp(&b.0)));
-    Ok(embeds_episode(vec![("Bstation".to_owned(), format!("bstation:{ep}"))], next.map(|(_, e)| e.episode_id.clone())))
+    // One quality per resolution, so the player's picker lists them; Auto takes the last (highest).
+    let qualities: Vec<Quality> = videos(&playurl(ep)?)
+        .iter()
+        .map(|v| Quality {
+            title: text(&v["stream_info"]["desc_words"]),
+            server_list: vec![Server { title: "Bstation".to_owned(), server_id: String::new(), url: Some(format!("bstation:{ep}:{}", v["stream_info"]["quality"])) }],
+        })
+        .collect();
+    if qualities.is_empty() {
+        return Err("Video episode ini belum tersedia di Bstation.".to_owned());
+    }
+    Ok(EpisodeDetail { default_streaming_url: None, server: Servers { qualities }, next_episode: next.map(|(_, e)| EpisodeRef { episode_id: e.episode_id.clone() }) })
+}
+
+fn playurl(ep: &str) -> Result<Value, String> {
+    Ok(get(&format!("{PLAYURL}?ep_id={ep}&qn=112&type=0&device=wap&tf=0"))?["playurl"].take())
+}
+
+fn has_url(r: &Value) -> bool {
+    r["url"].as_str().is_some_and(|u| !u.is_empty())
+}
+
+fn is_avc(v: &Value) -> bool {
+    text(&v["video_resource"]["codecs"]).starts_with("avc")
+}
+
+/// Playable video streams, one per quality, lowest first (480p at most logged out, more with a
+/// login); AVC before HEVC for players without HEVC decoding.
+fn videos(p: &Value) -> Vec<&Value> {
+    let mut out: Vec<&Value> = Vec::new();
+    for v in list(&p["video"]).iter().filter(|v| has_url(&v["video_resource"])) {
+        match out.iter().position(|o| o["stream_info"]["quality"] == v["stream_info"]["quality"]) {
+            Some(i) if is_avc(v) && !is_avc(out[i]) => out[i] = v,
+            Some(_) => {}
+            None => out.push(v),
+        }
+    }
+    out.sort_by_key(|v| v["stream_info"]["quality"].as_i64());
+    out
 }
 
 /// A DASH manifest joining one video and one audio file of the episode, served by the local
-/// proxy. The best quality with a URL wins (480p logged out, more with a login), AVC before HEVC
-/// for players without HEVC decoding.
-pub(crate) fn stream(ep: &str) -> Option<String> {
-    let d = get(&format!("{PLAYURL}?ep_id={ep}&qn=112&type=0&device=wap&tf=0")).ok()?;
-    let p = &d["playurl"];
-    let has_url = |r: &&Value| r["url"].as_str().is_some_and(|u| !u.is_empty());
-    let videos: Vec<&Value> = list(&p["video"]).iter().map(|v| &v["video_resource"]).filter(has_url).collect();
-    let video = videos.iter().find(|v| text(&v["codecs"]).starts_with("avc")).or(videos.first())?;
-    let audio = list(&p["audio_resource"]).iter().find(has_url)?;
+/// proxy. `arg` is "{episode}:{quality}"; an unknown quality falls back to the highest.
+pub(crate) fn stream(arg: &str) -> Option<String> {
+    let (ep, qn) = arg.split_once(':').unwrap_or((arg, ""));
+    let p = playurl(ep).ok()?;
+    let vs = videos(&p);
+    let want = qn.parse::<i64>().ok();
+    let video = &vs.iter().find(|v| v["stream_info"]["quality"].as_i64() == want).or(vs.last())?["video_resource"];
+    let audio = list(&p["audio_resource"]).iter().find(|a| has_url(a))?;
     let duration = p["duration"].as_f64()? / 1000.0;
+    let name = arg.replace(':', "-");
     // The CDN answers 403 without the site as referer, so the manifest points at the proxy.
     let relay = |r: &Value, kind: &str| -> Option<Value> {
         let mut r = r.clone();
-        r["url"] = proxy::forward(&format!("{ep}-{kind}.m4s"), &text(&r["url"]), "https://www.bilibili.tv/")?.into();
+        r["url"] = proxy::forward(&proxy::track(&name, kind), &text(&r["url"]), "https://www.bilibili.tv/")?.into();
         Some(r)
     };
-    proxy::manifest(ep, mpd(&relay(video, "video")?, &relay(audio, "audio")?, duration))
+    proxy::manifest(&name, mpd(&relay(video, "video")?, &relay(audio, "audio")?, duration))
 }
 
 fn mpd(video: &Value, audio: &Value, duration: f64) -> String {
@@ -230,6 +344,23 @@ mod tests {
         assert!(m.contains("width=\"852\" height=\"480\""));
     }
 
+    #[test]
+    fn one_stream_per_quality_avc_first() {
+        let v = |q: i64, codecs: &str, url: &str| serde_json::json!({"stream_info": {"quality": q}, "video_resource": {"codecs": codecs, "url": url}});
+        let p = serde_json::json!({"video": [v(112, "avc1", ""), v(64, "hev1", "h"), v(64, "avc1", "a"), v(32, "avc1", "b")]});
+        let got: Vec<(i64, String)> = videos(&p).iter().map(|v| (v["stream_info"]["quality"].as_i64().unwrap(), text(&v["video_resource"]["url"]))).collect();
+        assert_eq!(got, [(32, "b".to_owned()), (64, "a".to_owned())]);
+    }
+
+    /// Live: a QR login code is made and reads as not scanned yet. `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn qr_login_starts() {
+        let qr = bstation_qr().unwrap();
+        assert!(qr.url.starts_with("https://") && !qr.ticket.is_empty(), "{}", qr.url);
+        assert!(matches!(bstation_qr_poll(&qr), Ok(QrPoll::Waiting)));
+    }
+
     /// Live: browse, then resolve a free episode to a manifest ffprobe can read.
     /// `cargo test -- --ignored`.
     #[test]
@@ -250,8 +381,9 @@ mod tests {
         assert_eq!(first.eps, Some(1.0));
         let ep = fetch_episode(&first.episode_id).unwrap();
         assert!(ep.next_episode.is_some());
-        let (url, ..) = resolve_stream(&ep, None, None, |_| Some(())).unwrap();
-        assert!(url.ends_with(".mpd"), "{url}");
+        assert!(ep.server.qualities.iter().any(|q| q.title == "480P"));
+        let (url, _, label, _) = resolve_stream(&ep, None, None, |_| Some(())).unwrap();
+        assert!(url.ends_with(".mpd") && label.contains("480P"), "{url} {label}");
         let probe = std::process::Command::new("ffprobe")
             .args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", &url])
             .output()

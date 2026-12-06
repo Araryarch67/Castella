@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The word for a search kind in the UI.
+fn noun(k: Kind) -> &'static str {
+    match k {
+        Kind::Anime => "anime",
+        Kind::Manga => "manga",
+        Kind::Novel => "novel",
+    }
+}
+
+/// A manga or novel as a result row (the list holds `Anime`; `anime_id` carries the slug).
+fn row(title: String, poster: String, status: Option<String>, slug: String) -> Anime {
+    Anime { title, poster, episodes: None, release_day: None, score: None, status: status.filter(|s| !s.is_empty()), anime_id: slug }
+}
+
 impl App {
     /// Start a result list; `load(page)` fetches page 1 now and later pages as the list scrolls.
     pub(crate) fn run_search(&mut self, ctx: &egui::Context, title: String, load: impl Fn(u32) -> Result<Vec<Anime>, String> + Send + Sync + 'static) {
@@ -76,7 +90,22 @@ impl App {
             }
             ui.add_space(12.0);
             let before = self.query.clone();
-            let field = search_field(ui, &mut self.query, "Cari judul anime...");
+            let kinds = [(Kind::Anime, "Anime"), (Kind::Manga, "Manga"), (Kind::Novel, "Novel")];
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (k, label) in kinds {
+                    if pill_chip(ui, self.search_kind == k, label).clicked() && self.search_kind != k {
+                        self.search_kind = k;
+                        // Same text, new kind: search again, or leave genre results.
+                        let q = std::mem::take(&mut self.query);
+                        self.clear_search();
+                        self.query = q;
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            let word = noun(self.search_kind);
+            let field = search_field(ui, &mut self.query, &format!("Cari judul {word}..."));
             let now = ui.input(|i| i.time);
             if self.query != before {
                 self.edited_at = now;
@@ -88,7 +117,23 @@ impl App {
                 if enter || now - self.edited_at > 0.5 {
                     self.searched = q.clone();
                     let query = q.clone();
-                    self.run_search(&ctx, format!("Hasil untuk \"{q}\""), move |page| api::search_anime(&query, page));
+                    let title = format!("Hasil untuk \"{q}\"");
+                    match self.search_kind {
+                        Kind::Anime => self.run_search(&ctx, title, move |page| api::search_anime(&query, page)),
+                        // One page each; later pages come back empty and end the list.
+                        Kind::Manga => self.run_search(&ctx, title, move |page| {
+                            if page > 1 {
+                                return Ok(Vec::new());
+                            }
+                            Ok(api::search_manga(&query)?.into_iter().map(|c| row(c.title, c.image, c.chapter, c.link)).collect())
+                        }),
+                        Kind::Novel => self.run_search(&ctx, title, move |page| {
+                            if page > 1 {
+                                return Ok(Vec::new());
+                            }
+                            Ok(api::fetch_novels(&query)?.into_iter().map(|n| row(n.title, n.poster, Some(n.latest_chapter), n.slug)).collect())
+                        }),
+                    }
                 } else {
                     ctx.request_repaint_after(std::time::Duration::from_millis(500));
                 }
@@ -98,12 +143,21 @@ impl App {
             ui.add_space(20.0);
             if self.results.is_some() || self.search_job.is_some() {
                 open = self.results_view(ui);
-            } else {
+            } else if self.search_kind == Kind::Anime {
                 self.browse_view(ui);
             }
         });
-        if let Some(a) = open {
-            self.detail = Some(detail::Detail::open(&ctx, a));
+        let Some(a) = open else { return };
+        match self.search_kind {
+            Kind::Anime => self.detail = Some(detail::Detail::open(&ctx, a)),
+            Kind::Manga => {
+                let comic = api::Comic { title: a.title, image: a.poster, chapter: None, link: a.anime_id.clone() };
+                self.comic = Some(comic::ComicPage::open(&ctx, comic, a.anime_id));
+            }
+            Kind::Novel => {
+                let n = api::Novel { title: a.title, slug: a.anime_id, poster: a.poster, latest_chapter: a.status.unwrap_or_default() };
+                self.standalone = Some(Box::new(novel::NovelPage::open_novel(&ctx, n)));
+            }
         }
     }
 
@@ -139,11 +193,11 @@ impl App {
             }
             Some(Ok(list)) if list.is_empty() => {
                 ui.add_space(12.0);
-                ui.label(RichText::new("Tidak ada anime yang cocok. Coba kata kunci lain.").text_style(type_style("bodyLarge")).color(weak));
+                ui.label(RichText::new(format!("Tidak ada {} yang cocok. Coba kata kunci lain.", noun(self.search_kind))).text_style(type_style("bodyLarge")).color(weak));
             }
             Some(Ok(list)) => {
                 let list = list.clone();
-                ui.label(RichText::new(format!("{} anime", list.len())).text_style(type_style("bodyMedium")).color(weak));
+                ui.label(RichText::new(format!("{} {}", list.len(), noun(self.search_kind))).text_style(type_style("bodyMedium")).color(weak));
                 ui.spacing_mut().item_spacing.y = 4.0;
                 for a in &list {
                     let art = self.images.get(&ctx, &a.poster);
@@ -162,7 +216,7 @@ impl App {
                     if r.row.clicked() {
                         open = Some(a.clone());
                     }
-                    pages::save_menu(&r.more, Kind::Anime, &a.anime_id, &title, &a.poster);
+                    pages::save_menu(&r.more, self.search_kind, &a.anime_id, &title, &a.poster);
                 }
                 // Infinite scroll: the tail row asks for the next page once it scrolls into view.
                 if !self.exhausted {

@@ -389,7 +389,7 @@ pub fn paint_wavy_progress(ui: &Ui, rect: egui::Rect, t: f32, moving: bool) {
 }
 
 /// Seek bar built on [`paint_wavy_progress`]: click or drag to change `value` (0..=1). While
-/// dragging, the wave flattens and an M3 handle (4x24dp bar) marks the position.
+/// dragging, the wave flattens; an M3 handle (4dp bar, 16dp tall, 24dp while grabbed) marks the position.
 pub fn wavy_slider(ui: &mut Ui, value: &mut f32, width: f32, moving: bool) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click_and_drag());
     if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
@@ -401,11 +401,11 @@ pub fn wavy_slider(ui: &mut Ui, value: &mut f32, width: f32, moving: bool) -> Re
     }
     let grabbing = resp.dragged() || resp.hovered();
     paint_wavy_progress(ui, rect, *value, moving && !resp.dragged());
-    if grabbing {
-        let s = M3Theme::scheme(ui);
-        let x = rect.left() + rect.width() * value.clamp(0.0, 1.0);
-        ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), Vec2::new(4.0, 24.0)), shape::FULL, c(s.primary));
-    }
+    // The M3 handle: a vertical bar at the value, grown while grabbed.
+    let s = M3Theme::scheme(ui);
+    let x = rect.left() + rect.width() * value.clamp(0.0, 1.0);
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("grab"), grabbing, 0.15) * 8.0 + 16.0;
+    ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), Vec2::new(4.0, h)), shape::FULL, c(s.primary));
     resp
 }
 

@@ -29,9 +29,9 @@ pub(crate) struct Genres {
     pub(crate) genre_list: Vec<Genre>,
 }
 
-/// Anime whose title matches `query`, one page (from 1) at a time; an empty page ends the list.
-pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
-    let q: String = query
+/// `query` for a URL: letters, digits and `%20`, the rest dropped.
+pub(crate) fn encode_query(query: &str) -> String {
+    query
         .trim()
         .chars()
         .map(|c| {
@@ -43,7 +43,12 @@ pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
                 String::new()
             }
         })
-        .collect();
+        .collect()
+}
+
+/// Anime whose title matches `query`, one page (from 1) at a time; an empty page ends the list.
+pub fn search_anime(query: &str, page: u32) -> Result<Vec<Anime>, String> {
+    let q = encode_query(query);
     match anime_source() {
         // Otakudesu search has a single page.
         AnimeSource::Otakudesu if page > 1 => Ok(Vec::new()),

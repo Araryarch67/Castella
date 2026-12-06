@@ -8,6 +8,8 @@ pub struct Images {
     pub(crate) decoded: Arc<Mutex<HashMap<String, Option<ColorImage>>>>,
     pub(crate) textures: HashMap<String, TextureHandle>,
     pub(crate) requested: HashSet<String>,
+    /// (frame number, textures uploaded in it), to spread uploads over frames.
+    uploads: (u64, u32),
 }
 
 impl Images {
@@ -43,7 +45,18 @@ impl Images {
                     ctx.request_repaint();
                 }));
             }
+            // A screenful of posters landing at once would upload ~1.4 MB each in one frame and
+            // stutter (100+ ms on phones); take two per frame and the rest on the next ones.
+            let frame = ctx.cumulative_frame_nr();
+            if self.uploads.0 != frame {
+                self.uploads = (frame, 0);
+            }
+            if self.uploads.1 >= 2 {
+                ctx.request_repaint();
+                return None;
+            }
             let img = self.decoded.lock().ok()?.remove(key).flatten()?;
+            self.uploads.1 += 1;
             self.textures.insert(key.to_owned(), ctx.load_texture(key, img, TextureOptions::LINEAR));
         }
         self.textures.get(key).map(SizedTexture::from_handle)

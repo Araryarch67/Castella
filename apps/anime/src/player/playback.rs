@@ -1,5 +1,7 @@
-//! The decoding pipeline: ffmpeg video frames paced in-app, ffmpeg audio relayed into ffplay.
+//! The decoding pipeline: ffmpeg video frames paced in-app against the clock of the audio
+//! engine (`audio`), which plays ffmpeg-decoded PCM.
 
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
 
 use super::*;
@@ -26,6 +28,7 @@ pub(crate) fn command(program: &str) -> Command {
 /// Input options for HTTP sources: a browser user agent (some CDNs refuse ffmpeg's) and
 /// reconnects, so a dropped connection resumes instead of ending playback.
 /// ffmpeg rejects them for local files ("Option user_agent not found").
+#[cfg(not(target_os = "android"))]
 fn input_opts(url: &str) -> &'static [&'static str] {
     const HTTP_IN: [&str; 8] = ["-user_agent", "Mozilla/5.0", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"];
     if url.starts_with("http") { &HTTP_IN } else { &[] }
@@ -58,14 +61,18 @@ pub(crate) fn probe_duration(url: &str) -> Option<f32> {
 pub struct Playback {
     url: String,
     pub duration: f32,
-    /// Subtitle file burned into the picture.
+    /// Subtitle file ffmpeg burns into the picture.
+    #[cfg(not(target_os = "android"))]
     subtitle: Option<PathBuf>,
+    /// Android: subtitle cues the overlay draws, loaded in the background from the subtitle URL.
+    #[cfg(target_os = "android")]
+    cues: Arc<Mutex<Vec<super::subs::Cue>>>,
     /// Where the current decoder run started, in seconds.
     start: f32,
     playing: bool,
     /// Frames shown in the current run; position is `start + shown / FPS`.
     shown: Arc<AtomicU64>,
-    /// Paused: the pacer stops consuming (ffmpeg blocks on its pipe) and ffplay is suspended.
+    /// Paused: the pacer stops consuming (ffmpeg blocks on its pipe) and the audio holds.
     paused: Arc<AtomicBool>,
     frame: Arc<Mutex<Option<ColorImage>>>,
     texture: Option<TextureHandle>,
@@ -73,21 +80,37 @@ pub struct Playback {
     pub(crate) ambient: Option<TextureHandle>,
     frames: u64,
     video: Option<Child>,
-    /// Audio decoder and ffplay, joined by a relay thread in this process.
-    audio: Vec<Child>,
+    /// The output device and its clock; None without a sound device.
+    pub(crate) audio: Option<Audio>,
+    /// This run's audio decoder.
+    decoder: Option<Child>,
     run: Arc<AtomicU64>,
-    /// 0..=100, applied to the PCM in the relay so changes are heard immediately.
+    /// 0..=100, a dB gain in the audio engine (see `audio::volume_db`).
     pub volume: u8,
-    gain: Arc<AtomicU8>,
 }
 
 impl Playback {
-    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub(crate) fn new(url: String, duration: f32, subtitle: Option<String>) -> Self {
+        #[cfg(target_os = "android")]
+        let cues = {
+            let cues = Arc::<Mutex<Vec<super::subs::Cue>>>::default();
+            if let Some(url) = subtitle {
+                let into = cues.clone();
+                std::thread::spawn(move || {
+                    let text = api::agent().get(&url).header("User-Agent", "Mozilla/5.0").call().ok()?.body_mut().read_to_string().ok()?;
+                    *into.lock().ok()? = super::subs::parse_ass(&text);
+                    Some(())
+                });
+            }
+            cues
+        };
         Self {
             url,
             duration,
+            #[cfg(not(target_os = "android"))]
             subtitle: subtitle.map(PathBuf::from),
+            #[cfg(target_os = "android")]
+            cues,
             start: 0.0,
             playing: false,
             shown: Arc::default(),
@@ -97,10 +120,10 @@ impl Playback {
             ambient: None,
             frames: 0,
             video: None,
-            audio: Vec::new(),
+            audio: None,
+            decoder: None,
             run: Arc::default(),
             volume: 100,
-            gain: Arc::new(AtomicU8::new(100)),
         }
     }
 
@@ -118,6 +141,12 @@ impl Playback {
         (self.start + played as f32).min(self.duration.max(0.0))
     }
 
+    /// Android: the subtitle text on screen now, for the overlay to draw.
+    #[cfg(target_os = "android")]
+    pub(crate) fn subtitle_text(&self) -> Option<String> {
+        super::subs::at(&self.cues.lock().ok()?, self.position())
+    }
+
     pub fn finished(&self) -> bool {
         self.duration > 0.0 && self.position() >= self.duration - 0.3
     }
@@ -129,27 +158,42 @@ impl Playback {
         let run = self.run.fetch_add(1, Ordering::SeqCst) + 1;
         self.shown.store(0, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
-        let ss = format!("{:.2}", self.start);
-        let mut vf = format!("fps=24000/1001,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2");
-        let mut video = command("ffmpeg");
-        // Input seeking restarts timestamps at 0; shift them back while the subtitles render.
-        // ffmpeg runs in the file's folder so the filter gets a bare name, with nothing to escape.
-        if let Some((dir, name)) = self.subtitle.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?.to_str()?))) {
-            vf = format!("setpts=PTS+{ss}/TB,subtitles=filename={name},setpts=PTS-STARTPTS,{vf}");
-            video.current_dir(dir);
+        // A Bstation manifest: open its two tracks directly, which seeks far faster.
+        let (video_in, audio_in) = api::dash_tracks(&self.url).unwrap_or_else(|| (self.url.clone(), self.url.clone()));
+        // The device stays open across seeks; only the decoders restart.
+        if self.audio.is_none() {
+            self.audio = Audio::open(self.volume);
         }
-        let video = video
-            .args(["-hide_banner", "-loglevel", "error"])
-            .args(input_opts(&self.url))
+        let clock = self.audio.as_ref().map(|a| a.clock.clone());
+        #[cfg(not(target_os = "android"))]
+        let frames = {
+            let ss = format!("{:.2}", self.start);
+            let mut vf = format!("fps=24000/1001,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2");
+            let mut video = command("ffmpeg");
+            // Input seeking restarts timestamps at 0; shift them back while the subtitles render.
+            // ffmpeg runs in the file's folder so the filter gets a bare name, with nothing to escape.
+            if let Some((dir, name)) = self.subtitle.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?.to_str()?))) {
+                // Bstation styles its subtitles at 100 on a 1080-line canvas, too big; 70 reads comfortably.
+                vf = format!("setpts=PTS+{ss}/TB,subtitles=filename={name}:force_style='Fontsize=70',setpts=PTS-STARTPTS,{vf}");
+                video.current_dir(dir);
+            }
+            let video = video
+                .args(["-hide_banner", "-loglevel", "error"])
+                .args(input_opts(&self.url))
                 .args(referer(&self.url))
-            .args(["-ss", &ss, "-i", &self.url, "-an", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .stdin(Stdio::null())
-            .spawn();
-        self.audio = self.spawn_audio(self.start);
-        if let Ok(mut v) = video {
-            if let Some(mut out) = v.stdout.take() {
+                .args(["-ss", &ss, "-i", &video_in, "-an", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .stdin(Stdio::null())
+                .spawn();
+            if let Some(a) = &self.audio {
+                let mut decoder = command("ffmpeg");
+                decoder.args(["-hide_banner", "-loglevel", "error"]).args(input_opts(&self.url)).args(referer(&self.url)).args(["-ss", &ss, "-i", &audio_in, "-vn"]);
+                self.decoder = a.start(decoder);
+            }
+            video.ok().and_then(|mut v| {
+                let mut out = v.stdout.take()?;
+                self.video = Some(v);
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(AHEAD);
                 let runs = self.run.clone();
                 // Reader: decode ahead into the bounded queue; blocks (and so does ffmpeg) when full.
@@ -161,119 +205,104 @@ impl Playback {
                         }
                     }
                 });
-                let (frame, shown, paused, runs, ctx) = (self.frame.clone(), self.shown.clone(), self.paused.clone(), self.run.clone(), ctx.clone());
-                // Pacer: show frame n at n / FPS on a clock that excludes paused time.
-                std::thread::spawn(move || {
-                    let mut base: Option<Instant> = None;
-                    let mut n = 0u64;
-                    while runs.load(Ordering::SeqCst) == run {
-                        if paused.load(Ordering::SeqCst) {
-                            base = None;
-                            std::thread::sleep(Duration::from_millis(15));
-                            continue;
-                        }
-                        let Ok(buf) = rx.recv_timeout(Duration::from_millis(100)) else {
-                            if rx.try_recv() == Err(std::sync::mpsc::TryRecvError::Disconnected) {
-                                break;
-                            }
-                            continue;
-                        };
-                        let at = Duration::from_secs_f64(n as f64 / FPS);
-                        let b = *base.get_or_insert_with(|| Instant::now() - at);
-                        if let Some(wait) = (b + at).checked_duration_since(Instant::now()) {
-                            std::thread::sleep(wait);
-                        }
-                        if runs.load(Ordering::SeqCst) != run {
-                            break;
-                        }
-                        if let Ok(mut f) = frame.lock() {
-                            *f = Some(ColorImage::from_rgba_unmultiplied([W, H], &buf));
-                        }
-                        n += 1;
-                        shown.store(n, Ordering::SeqCst);
-                        ctx.request_repaint();
-                    }
-                });
+                Some(rx)
+            })
+        };
+        // Android: subtitles are drawn by the overlay from `cues`.
+        #[cfg(target_os = "android")]
+        let frames = {
+            if let Some(a) = &self.audio {
+                super::mediacodec::audio(&audio_in, self.start, a.clock.clone(), a.begin());
             }
-            self.video = Some(v);
-        }
-    }
-
-    /// Audio is decoded by ffmpeg and relayed through this process into ffplay's stdin, so if
-    /// the app exits (even by crashing) ffplay hits end of input and stops instead of playing on.
-    pub(crate) fn spawn_audio(&self, at: f32) -> Vec<Child> {
-        let decoder = command("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error"])
-            .args(input_opts(&self.url))
-                .args(referer(&self.url))
-            .args(["-ss", &format!("{at:.2}"), "-i", &self.url, "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "-"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .stdin(Stdio::null())
-            .spawn();
-        let Ok(mut decoder) = decoder else {
-            return Vec::new();
+            Some(super::mediacodec::video(&video_in, self.start))
         };
-        let player = command("ffplay")
-            .args(["-nodisp", "-autoexit", "-loglevel", "error", "-f", "s16le", "-ar", "48000", "-ch_layout", "stereo", "-i", "-"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(mut player) = player else {
-            let _ = decoder.kill();
-            let _ = decoder.wait();
-            return Vec::new();
-        };
-        if let (Some(mut from), Some(mut to)) = (decoder.stdout.take(), player.stdin.take()) {
-            let gain = self.gain.clone();
+        if let Some(rx) = frames {
+            let (frame, shown, paused, runs, ctx) = (self.frame.clone(), self.shown.clone(), self.paused.clone(), self.run.clone(), ctx.clone());
+            // Pacer: show frame n at n / FPS on the audio clock, or, without audio, on a wall
+            // clock that excludes paused time. A frame not decoded in time holds the audio
+            // (`starved`), so buffering pauses both instead of letting them drift apart.
             std::thread::spawn(move || {
-                use std::io::Write;
-                let mut buf = vec![0u8; 8192];
-                loop {
-                    let n = match from.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => n & !1,
+                use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+                let mut base: Option<Instant> = None;
+                let mut n = 0u64;
+                while runs.load(Ordering::SeqCst) == run {
+                    if paused.load(Ordering::SeqCst) {
+                        base = None;
+                        std::thread::sleep(Duration::from_millis(15));
+                        continue;
+                    }
+                    let at = n as f64 / FPS;
+                    let buf = match rx.try_recv() {
+                        Ok(b) => b,
+                        Err(TryRecvError::Disconnected) => break,
+                        Err(TryRecvError::Empty) => {
+                            if let Some(c) = &clock
+                                && c.time() >= at
+                            {
+                                c.starved.store(true, Ordering::SeqCst);
+                            }
+                            match rx.recv_timeout(Duration::from_millis(20)) {
+                                Ok(b) => b,
+                                Err(RecvTimeoutError::Timeout) => continue,
+                                Err(RecvTimeoutError::Disconnected) => break,
+                            }
+                        }
                     };
-                    // Perceptual curve: linear slider positions sound even across the range.
-                    let g = (gain.load(Ordering::Relaxed) as f32 / 100.0).powi(2);
-                    if g < 0.999 {
-                        for s in buf[..n].as_chunks_mut::<2>().0 {
-                            let v = (i16::from_le_bytes([s[0], s[1]]) as f32 * g) as i16;
-                            s.copy_from_slice(&v.to_le_bytes());
+                    match &clock {
+                        Some(c) => {
+                            c.starved.store(false, Ordering::SeqCst);
+                            // Wait for the audio to reach this frame (it may be buffering too).
+                            while c.time() < at && runs.load(Ordering::SeqCst) == run {
+                                std::thread::sleep(Duration::from_millis(4));
+                            }
+                        }
+                        None => {
+                            let at = Duration::from_secs_f64(at);
+                            let b = *base.get_or_insert_with(|| Instant::now() - at);
+                            if let Some(wait) = (b + at).checked_duration_since(Instant::now()) {
+                                std::thread::sleep(wait);
+                            }
                         }
                     }
-                    if to.write_all(&buf[..n]).is_err() {
+                    if runs.load(Ordering::SeqCst) != run {
                         break;
                     }
+                    if let Ok(mut f) = frame.lock() {
+                        *f = Some(ColorImage::from_rgba_unmultiplied([W, H], &buf));
+                    }
+                    n += 1;
+                    shown.store(n, Ordering::SeqCst);
+                    ctx.request_repaint();
                 }
             });
         }
-        vec![decoder, player]
     }
 
-    /// Takes effect on the next audio chunk (a few ms); no process restart.
+    /// Takes effect on the next audio buffer (a few ms); no restart.
     pub fn set_volume(&mut self, volume: u8) {
         self.volume = volume;
-        self.gain.store(volume, Ordering::Relaxed);
+        if let Some(a) = &self.audio {
+            a.clock.set_volume(volume);
+        }
+    }
+
+    fn hold_audio(&self, on: bool) {
+        if let Some(a) = &self.audio {
+            a.clock.paused.store(on, Ordering::SeqCst);
+        }
     }
 
     /// Freeze in place: no process is killed, so resuming needs no reconnect or seek.
     pub(crate) fn pause(&mut self) {
         self.playing = false;
         self.paused.store(true, Ordering::SeqCst);
-        if let Some(ffplay) = self.audio.get(1) {
-            suspend(ffplay, true);
-        }
+        self.hold_audio(true);
     }
 
     pub(crate) fn resume(&mut self) {
         self.playing = true;
         self.paused.store(false, Ordering::SeqCst);
-        match self.audio.get(1) {
-            Some(ffplay) => suspend(ffplay, false),
-            None => self.audio = self.spawn_audio(self.position()),
-        }
+        self.hold_audio(false);
     }
 
     pub(crate) fn stop(&mut self) {
@@ -284,7 +313,8 @@ impl Playback {
         self.paused.store(false, Ordering::SeqCst);
         self.shown.store(0, Ordering::SeqCst);
         self.run.fetch_add(1, Ordering::SeqCst);
-        for mut ch in self.video.take().into_iter().chain(self.audio.drain(..)) {
+        self.hold_audio(true);
+        for mut ch in self.video.take().into_iter().chain(self.decoder.take()) {
             let _ = ch.kill();
             let _ = ch.wait();
         }
@@ -324,30 +354,6 @@ impl Playback {
         }
         self.texture.as_ref().map(SizedTexture::from_handle)
     }
-}
-
-/// Suspend or resume a child process (ffplay) so its audio output freezes and continues in place.
-#[cfg(windows)]
-pub(crate) fn suspend(child: &Child, on: bool) {
-    use std::os::windows::io::AsRawHandle;
-    #[link(name = "ntdll")]
-    unsafe extern "system" {
-        fn NtSuspendProcess(handle: *mut std::ffi::c_void) -> i32;
-        fn NtResumeProcess(handle: *mut std::ffi::c_void) -> i32;
-    }
-    // SAFETY: the handle belongs to a live Child we own; both calls only take a process handle.
-    unsafe {
-        if on {
-            NtSuspendProcess(child.as_raw_handle());
-        } else {
-            NtResumeProcess(child.as_raw_handle());
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub(crate) fn suspend(child: &Child, on: bool) {
-    let _ = Command::new("kill").arg(if on { "-STOP" } else { "-CONT" }).arg(child.id().to_string()).status();
 }
 
 /// Average colour of each cell of a 16x9 grid over the frame (sampled sparsely to stay cheap).

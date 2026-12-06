@@ -6,6 +6,7 @@ impl Player {
     /// Video surface with auto-hiding overlay controls. Returns true when back was pressed.
     pub(crate) fn video(&mut self, ui: &mut Ui, rect: Rect, resp: &egui::Response, poster: Option<SizedTexture>) -> bool {
         let ctx = ui.ctx().clone();
+        no_grain(&ctx, rect);
         let now = ui.input(|i| i.time);
         if resp.hovered() && ui.input(|i| i.pointer.is_moving()) || resp.clicked() {
             self.controls_until = now + 3.0;
@@ -42,7 +43,12 @@ impl Player {
         match (frame, poster) {
             (Some(t), _) => {
                 let fit = t.size * (rect.width() / t.size.x).min(rect.height() / t.size.y);
-                p.image(t.id, Rect::from_center_size(rect.center(), fit), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                let pic = Rect::from_center_size(rect.center(), fit);
+                p.image(t.id, pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                #[cfg(target_os = "android")]
+                if let Some(text) = self.playback.as_ref().and_then(Playback::subtitle_text) {
+                    paint_subtitle(&p, pic, &text);
+                }
             }
             (None, Some(t)) => {
                 p.image(t.id, rect, cover_uv(t.size, rect.size()), Color32::from_gray(70));
@@ -158,7 +164,7 @@ impl Player {
             child.painter().circle_filled(c0, 30.0, Color32::from_black_alpha(40));
             paint_play_pause(child.painter(), c0, 34.0, 0.0, Color32::WHITE);
             if r.clicked() {
-                self.open_external();
+                self.open_external(&ctx);
             }
         }
 
@@ -229,7 +235,7 @@ impl Player {
         }
         if self.show_volume {
             let mut v = shown;
-            let sr = wavy_slider(ui, &mut v, 110.0, false);
+            let sr = wavy_slider(ui, &mut v, 110.0, false).on_hover_text(db_label((v * 100.0).round() as u8));
             if sr.dragged() || sr.changed() {
                 self.volume_drag = Some(v);
                 // Heard live while dragging; the muted/unmuted bookkeeping settles on release.
@@ -268,4 +274,25 @@ pub(crate) fn fade(p: &egui::Painter, rect: Rect, y0: f32, y1: f32, top: Color32
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(1, 2, 3);
     p.add(mesh);
+}
+
+/// Subtitle text bottom-centred on the picture, white with a black outline, sized to the picture
+/// (about the 70-on-1080 the desktop burns in).
+#[cfg(target_os = "android")]
+fn paint_subtitle(p: &egui::Painter, pic: Rect, text: &str) {
+    let font = egui::FontId::proportional((pic.height() * 0.06).max(11.0));
+    // Centred job: each line centres on x = 0, so the galley is painted at the picture's centre.
+    let galley = |color| {
+        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font.clone(), color, pic.width() * 0.9);
+        job.halign = egui::Align::Center;
+        p.layout_job(job)
+    };
+    let white = galley(Color32::WHITE);
+    let at = pos2(pic.center().x, pic.bottom() - pic.height() * 0.05 - white.size().y);
+    let edge = galley(Color32::BLACK);
+    let w = (font.size * 0.08).max(1.0);
+    for (dx, dy) in [(-w, 0.0), (w, 0.0), (0.0, -w), (0.0, w), (-w, -w), (w, w), (-w, w), (w, -w)] {
+        p.galley(at + vec2(dx, dy), edge.clone(), Color32::BLACK);
+    }
+    p.galley(at, white, Color32::WHITE);
 }
