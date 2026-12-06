@@ -10,6 +10,8 @@
 mod overlay;
 mod page;
 mod playback;
+#[cfg(any(target_os = "android", test))]
+mod proxy;
 mod resolve;
 
 use overlay::*;
@@ -180,7 +182,7 @@ impl Player {
     #[cfg(target_os = "android")]
     fn open_external(&mut self) {
         if let Some(url) = &self.url
-            && !crate::system::android::open_video(url)
+            && !crate::system::android::open_video(&proxy::playable(url))
         {
             self.error = Some("Tidak ada aplikasi pemutar video. Pasang VLC atau MX Player lalu coba lagi.".to_owned());
         }
